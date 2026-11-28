@@ -20,7 +20,7 @@ The whole document is one self-contained page, `index.html`.
 | **Labs A–K** | Sharding, the WDB and IDB, the segmented HDB, end of day, recovery, the memory cap, a CEP, driving `tick.q` and `u.q` by hand, and chained TPs |
 | **Variants E+ to K+** | Changes the blueprint doesn't make, each run on a copy so the repo stays untouched: end-of-day sort workers, checkpointed WDB restarts with no duplicates, hard limits (`-w`, `-T`, `-g`), recovering a CEP without the log, and an async gateway |
 | **Production Patterns** | Splitting tickerplants, where the end-of-day write happens, compression, tiered storage, gateways at scale, disaster recovery, access control, discovery and monitoring |
-| **Throughput & Latency** | A 30-second stats collector, then labs P1–P9: rows per message, logging cost, broadcast publish, timer mode, slow subscribers, memory-mappable logs and a deferred-sync log handshake |
+| **Throughput & Latency** | A 30-second stats collector, then labs P1–P10: rows per message, logging cost, broadcast publish, timer mode, slow subscribers, memory-mappable logs, a deferred-sync log handshake, and timing publish modes on your own machine |
 | **Context, Comparisons & Practicalities** | Sharding by data source, TorQ's STP, three ways to write down intraday, tuning the load, Community Edition limits, disk usage, and running on kdb+ 4.1 |
 
 ## Requirements
@@ -59,6 +59,8 @@ The blueprint's commands come straight from its repo. Much of the lab and varian
 - Alvi Kabir, [q Tips: Optimizing Your Real-Time, Part 3](https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-3-2cc37b77eea4)
 - Alvi Kabir, [q Tips: Optimizing Your Real-Time, Part 4](https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-4-63c9004415df)
 - Mindfruit, [Shared Memory Tickerplant Log Files](https://www.mindfruit.co.uk/posts/2025/10/shared-memory-tickerplant-log-files/)
+- Elliot Tennison, Data Intellect, [TorQ Segmented Tickerplant](https://dataintellect.com/blog/torq-segmented-tickerplant/)
+- Data Intellect, [TorQ Processes: Segmented Tickerplant](https://dataintellecttech.github.io/TorQ/Processes/#segmented-tickerplant)
 - Data Intellect, [TorQ](https://github.com/DataIntellectTech/TorQ)
 - Chronicle Software, [Chronicle Queue](https://github.com/OpenHFT/Chronicle-Queue)
 - CosmicLearn, [Segmented Databases](https://cosmiclearn.com/kdb/segmented-dbs.php)
