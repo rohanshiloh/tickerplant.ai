@@ -1,3 +1,7 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sharded Ticks, Segmented History</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;1,500;1,600&family=Schibsted+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -197,6 +201,16 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
 .idea{min-width:0}.idea h4{margin:4px 0 6px}.idea h4 .tn{display:inline-block;min-width:1.4em;color:var(--accent)}
 .idea figure{margin:8px 0}.benchres{font-size:13px;border:1px dashed var(--line);padding:8px 10px;border-radius:4px;color:var(--muted);text-align:left}
 @media (max-width:860px){.ideas{grid-template-columns:1fr}}
+.tag.tun{color:var(--apricot);border-color:var(--apricot)}.tag.tok{color:var(--ok);border-color:var(--ok)}
+.benchres{font-size:13.5px;color:var(--fg);border:1px solid var(--line);border-style:solid}
+:root{--bm-now:#1d5c9e;--bm-timer:#c2571a;--bm-buffer:#00929a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bm-now:#5b9be0;--bm-timer:#e0793a;--bm-buffer:#1fb0b8}}
+:root[data-theme="dark"]{--bm-now:#5b9be0;--bm-timer:#e0793a;--bm-buffer:#1fb0b8}
+.benchres ul{margin:6px 0 10px}.blegend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;margin:10px 0 6px}
+.blegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.bcharts{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}.bchart{width:100%;height:auto}
+.bchart .bm:hover path:first-of-type{opacity:.8}.bnote{color:var(--muted);font-size:12px}
+@media (max-width:860px){.bcharts{grid-template-columns:1fr}}
 </style>
 
 <div class="sheet">
@@ -206,7 +220,8 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div class="meta">KDB-X Community Edition<br>~/Code/blueprints-scalable-ingestion<br><a href="https://github.com/KxSystems/blueprints-scalable-ingestion">github.com/KxSystems/blueprints-scalable-ingestion</a></div>
 </header>
 
-<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic TAQ feed drives about 500K rows/sec, and each process runs in its own Warp tab.</p>
+<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic feed offers about 525K rows a second (5,000 quotes and about 250 trades per event-second, replayed 100× faster than real time); what actually arrives can be lower, and <a href="#perf-collector">P1</a> measures it. Each process runs in its own Warp tab.</p>
+<p class="notice">Commands that start, stop and inspect the blueprint come from its repo. Code written for this runbook is tagged <span class="tag tun">untested</span> until it has been run end to end, so expect small fixes there.</p>
 
 <nav class="toc" aria-label="Contents">
   <div><h4><a href="#overview">How It Fits Together</a></h4><ol><li><a href="#arch">Architecture Diagram</a></li><li><a href="#sharding">What Sharding Means</a></li><li><a href="#basic-vs-sharded">Basic vs Sharded</a></li><li><a href="#tradeoffs">Trade-offs</a></li><li><a href="#sync">Keeping RDB and IDB in Sync</a></li><li><a href="#roles">What Each Process Does</a></li><li><a href="#gateway">The Shard-aware Gateway</a></li><li><a href="#disk">What Lands on Disk</a></li></ol></div>
@@ -230,6 +245,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
     <marker id="ahs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--sig)"/></marker>
   </defs>
+  <text x="485" y="14" text-anchor="middle" font-family="Schibsted Grotesk,sans-serif" font-size="10.5" fill="var(--muted)">WDB flush: every 10 s of wall-clock time · moves rows older than 5 minutes of event time</text>
   <!-- shard bands -->
   <rect x="160" y="22" width="650" height="160" rx="6" fill="var(--s0-bg)"/>
   <rect x="160" y="240" width="650" height="160" rx="6" fill="var(--s1-bg)"/>
@@ -268,6 +284,10 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <rect x="690" y="262" width="105" height="36" rx="4" fill="var(--sheet)" stroke="var(--s1)"/>
     <text x="742" y="285" font-weight="600" fill="currentColor">IDB1 <tspan font-weight="400" fill="var(--muted)" font-size="11">5025</tspan></text>
 
+    <!-- shared sym file -->
+    <rect x="345" y="198" width="95" height="24" rx="4" fill="var(--code-bg)" stroke="var(--sh)" stroke-dasharray="3 2"/>
+    <text x="392" y="214" font-size="10.5" font-family="JetBrains Mono,monospace" fill="currentColor">hdb/sym</text>
+    <path d="M392 158V198M392 222V262" fill="none" stroke="var(--sh)" stroke-dasharray="3 2"/>
     <!-- shared -->
     <rect x="690" y="192" width="105" height="36" rx="4" fill="var(--sheet)" stroke="var(--sh)" stroke-width="1.5"/>
     <text x="742" y="215" font-weight="600" fill="currentColor">HDB <tspan font-weight="400" fill="var(--muted)" font-size="11">5012</tspan></text>
@@ -325,12 +345,12 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   </g>
 </svg>
     </div>
-    <figcaption>Solid arrows carry data. Dashed orange arrows are the WDB's async control messages: after each flush it tells its RDB to purge the flushed rows and its IDB to load the new int-partition. The two shards share only the sym file and the HDB.</figcaption>
+    <figcaption>Solid arrows carry data. Dashed orange arrows are the WDB's async control messages: after each flush it tells its RDB to purge the flushed rows and its IDB to load the new int-partition. The two shards share only the sym file (dashed, between the WDBs, which both enumerate against it) and the HDB.</figcaption>
   </figure>
 
   <div id="sharding" class="shard-note">
     <div class="note-title">What Sharding Means Here</div>
-    <p>A tickerplant is single-threaded. It logs every message and then publishes it, so one TP has a hard ceiling on rows per second. Sharding splits the symbol universe horizontally so that each shard runs a complete, independent tick chain over half the names. Two TPs double ingest capacity, and a slow consumer in one shard can't back up the other.</p>
+    <p>A tickerplant is single-threaded. It logs every message and then publishes it, so one TP has a hard ceiling on rows per second. Sharding splits the symbol universe horizontally so that each shard runs a complete, independent tick chain over half the names. Two TPs can double ingest capacity when the split is balanced and each has its own cores. On one laptop they still share CPU, disk and network, and a skewed alphabet gives less. Either way, a slow consumer in one shard can't back up the other.</p>
     <p>The cost is that no single process sees everything. The gateway has to route single-symbol queries to the right shard and fan out and merge cross-symbol ones. The first-letter shard key is simple but can be uneven, because the busiest names may cluster in one half of the alphabet.</p>
   </div>
 
@@ -379,7 +399,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
         <g stroke-opacity=".5"><path d="M390 55 H288" marker-end="url(#bv)"/><path d="M390 95 H370" marker-end="url(#bv)"/><path d="M390 145 H370" marker-end="url(#bv)"/><path d="M390 185 H288" marker-end="url(#bv)"/></g>
       </g>
       <text x="252" y="216" font-size="11" fill="var(--ok)">each RDB stays flat</text>
-      <text x="339" y="124" font-size="10.5" fill="var(--muted)">→ HDB</text>
+      <rect x="308" y="111" width="62" height="18" rx="4" fill="var(--sheet)" stroke="var(--sh)"/><text x="339" y="124" font-size="10.5" fill="currentColor" font-weight="600">HDB</text><path d="M390 120 H370" fill="none" stroke="currentColor" stroke-opacity=".5" marker-end="url(#bv)"/>
     </g>
   </g>
 </svg>
@@ -397,7 +417,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
           <li>Builds on existing tickerplant knowledge, so there's little to learn. <span><code>tick.q</code> is vendored unchanged.</span></li>
           <li>Needs only a modest amount of extra kdb+ code. <span><code>wdb.q</code>, <code>idb.q</code> and <code>config.q</code> total about 260 lines.</span></li>
           <li>Consumers see a single logical data source. <span>Everything goes through the gateway on 5030.</span></li>
-          <li>A good balance of throughput and simplicity at moderate scale. <span>Two TPs double the ingest ceiling.</span></li>
+          <li>A good balance of throughput and simplicity at moderate scale. <span>Two TPs can double the ingest ceiling, if the split is balanced and the hardware isn&#x27;t shared.</span></li>
         </ul>
       </div>
       <div class="col to-bad">
@@ -416,7 +436,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
 
   <div id="sync" class="shard-note" style="background:var(--code-bg);--bar:var(--sig-strong)">
     <div class="note-title">Keeping the RDB and IDB in Sync</div>
-    <p>Every row has to be visible in exactly one tier as it moves from the RDB to the IDB. Two designs handle this differently:</p>
+    <p>Ideally every row is visible in exactly one tier as it moves from the RDB to the IDB. That holds in steady state; the <a href="#tier-states">four tier states</a> show when it doesn&#x27;t. Two designs handle the hand-off differently. In Tick-X, the <b>main RDB</b> is the writer that flushes slices to the IDB, while a separate <b>chained RDB</b> serves real-time queries, which is why the diagram below has two RDBs and no IDB.</p>
     <p><b>Tick-X: the flushed watermark W.</b> Every row with time &lt; W is already persisted to the IDB. On each flush, the main RDB writes W to a file and asks the tickerplant to broadcast it, using <code>broadcastWatermark:{[w] if[count shedSubs; (neg shedSubs)@\:(`.rdb.shedTo;w)]}</code>. The chained RDB then sheds everything below W and keeps only the unflushed tail.</p>
     <p>The broadcast goes through the TP, not a direct connection, because the chained RDB receives its data from the TP on one ordered connection. By the time <code>.rdb.shedTo[W]</code> arrives, every row it covers has already arrived too. A side channel could overtake a row still in flight, and that row would land after the shed and never be cleaned up.</p>
     <figure>
@@ -433,7 +453,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <text x="18" y="27" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Direct Signal: A Race</text>
     <g text-anchor="middle" font-weight="600">
       <rect x="22" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="70" y="63" fill="currentColor">TP</text>
-      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor">main RDB</text>
+      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor" font-size="11.5">main RDB <tspan font-weight="400" fill="var(--muted)">→ IDB</tspan></text>
       <rect x="342" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="390" y="63" fill="currentColor">chained RDB</text>
     </g>
     <g stroke="currentColor" stroke-opacity=".28" stroke-dasharray="3 4"><line x1="70" y1="74" x2="70" y2="378"/><line x1="230" y1="74" x2="230" y2="378"/><line x1="390" y1="74" x2="390" y2="378"/></g>
@@ -462,7 +482,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <text x="18" y="27" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Through the TP: Ordered</text>
     <g text-anchor="middle" font-weight="600">
       <rect x="22" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="70" y="63" fill="currentColor">TP</text>
-      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor">main RDB</text>
+      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor" font-size="11.5">main RDB <tspan font-weight="400" fill="var(--muted)">→ IDB</tspan></text>
       <rect x="342" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="390" y="63" fill="currentColor">chained RDB</text>
     </g>
     <g stroke="currentColor" stroke-opacity=".28" stroke-dasharray="3 4"><line x1="70" y1="74" x2="70" y2="378"/><line x1="230" y1="74" x2="230" y2="378"/><line x1="390" y1="74" x2="390" y2="378"/></g>
@@ -567,7 +587,16 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   </g>
 </svg>
     </div>
-    <figcaption>With a symbol hint, the gateway works out the shard itself and leaves the other shard alone. Without one, it asks every tier. The results can be combined with a simple <code>raze</code> because every row lives in exactly one tier.</figcaption>
+    <figcaption>With a symbol hint, the gateway works out the shard itself and leaves the other shard alone. Without one, it asks every tier. The results can be combined with a simple <code>raze</code> because, in steady state, each row lives in exactly one tier. That stops being true during a flush hand-off, after an RDB restart, or while an IDB is down; see <a href="#tier-states">the four tier states</a> below.</figcaption>
+  </figure>
+
+  <figure id="tier-states">
+    <div class="fig">
+<svg viewBox="0 0 960 180" role="img" aria-label="Four states of today's data across the IDB and RDB. Steady state: the IDB holds rows up to the last flush and the RDB the rest, so each row is in one tier. Flush hand-off: rows purged from the RDB but not yet loaded by the IDB are missing for a moment. RDB replay: a restarted RDB holds the whole day again, overlapping the IDB, so rows are counted twice until the next purge. IDB down: the gateway skips it and returns only the RDB's last few minutes, with no error.">
+  <g font-family="Schibsted Grotesk,sans-serif"><g transform="translate(4,0)"><rect x="0" y="0" width="232" height="176" rx="8" fill="var(--sheet)" stroke="var(--line)"/><text x="14" y="24" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="17" fill="currentColor">Steady state</text><text x="14" y="56" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">IDB</text><text x="14" y="86" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">RDB</text><g transform="translate(26,0)"><rect x="18" y="42" width="128" height="18" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="82" y="55" font-size="10" text-anchor="middle" fill="currentColor">flushed</text><rect x="146" y="72" width="50" height="18" rx="3" fill="var(--sage-t)" stroke="var(--sage)"/><text x="171" y="85" font-size="10" text-anchor="middle" fill="currentColor">live</text></g><path d="M44 112H222" stroke="currentColor" stroke-opacity=".4"/><text x="44" y="126" font-size="9.5" fill="var(--muted)">today 00:00</text><text x="222" y="126" font-size="9.5" fill="var(--muted)" text-anchor="end">now</text><text x="14" y="148" font-size="10.5" fill="var(--ok)">each row in exactly one tier</text><text x="14" y="162" font-size="10.5" fill="var(--ok)">raze is correct</text></g><g transform="translate(244,0)"><rect x="0" y="0" width="232" height="176" rx="8" fill="var(--sheet)" stroke="var(--line)"/><text x="14" y="24" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="17" fill="currentColor">Flush hand-off</text><text x="14" y="56" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">IDB</text><text x="14" y="86" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">RDB</text><g transform="translate(26,0)"><rect x="18" y="42" width="107" height="18" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><rect x="146" y="72" width="50" height="18" rx="3" fill="var(--sage-t)" stroke="var(--sage)"/><rect x="125" y="42" width="21" height="48" fill="var(--bad-bg)" stroke="var(--bad)" stroke-dasharray="3 2"/></g><path d="M44 112H222" stroke="currentColor" stroke-opacity=".4"/><text x="44" y="126" font-size="9.5" fill="var(--muted)">today 00:00</text><text x="222" y="126" font-size="9.5" fill="var(--muted)" text-anchor="end">now</text><text x="14" y="148" font-size="10.5" fill="var(--bad)">purged, not yet loaded:</text><text x="14" y="162" font-size="10.5" fill="var(--bad)">missing for a moment (Lab G)</text></g><g transform="translate(484,0)"><rect x="0" y="0" width="232" height="176" rx="8" fill="var(--sheet)" stroke="var(--line)"/><text x="14" y="24" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="17" fill="currentColor">RDB replay</text><text x="14" y="56" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">IDB</text><text x="14" y="86" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">RDB</text><g transform="translate(26,0)"><rect x="18" y="42" width="128" height="18" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><rect x="18" y="72" width="178" height="18" rx="3" fill="var(--sage-t)" stroke="var(--sage)"/><rect x="18" y="42" width="128" height="48" fill="var(--apricot-t)" fill-opacity=".55" stroke="var(--apricot)" stroke-dasharray="3 2"/></g><path d="M44 112H222" stroke="currentColor" stroke-opacity=".4"/><text x="44" y="126" font-size="9.5" fill="var(--muted)">today 00:00</text><text x="222" y="126" font-size="9.5" fill="var(--muted)" text-anchor="end">now</text><text x="14" y="148" font-size="10.5" fill="var(--apricot)">restart replays the whole day:</text><text x="14" y="162" font-size="10.5" fill="var(--apricot)">counted twice until next purge</text></g><g transform="translate(724,0)"><rect x="0" y="0" width="232" height="176" rx="8" fill="var(--sheet)" stroke="var(--line)"/><text x="14" y="24" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="17" fill="currentColor">IDB down</text><text x="14" y="56" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">IDB</text><text x="14" y="86" font-size="10.5" fill="var(--muted)" font-family="JetBrains Mono,monospace">RDB</text><g transform="translate(26,0)"><rect x="18" y="42" width="128" height="18" rx="3" fill="var(--code-bg)" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="82" y="55" font-size="10" text-anchor="middle" fill="currentColor">no reply</text><rect x="146" y="72" width="50" height="18" rx="3" fill="var(--sage-t)" stroke="var(--sage)"/></g><path d="M44 112H222" stroke="currentColor" stroke-opacity=".4"/><text x="44" y="126" font-size="9.5" fill="var(--muted)">today 00:00</text><text x="222" y="126" font-size="9.5" fill="var(--muted)" text-anchor="end">now</text><text x="14" y="148" font-size="10.5" fill="var(--bad)">gateway skips it silently:</text><text x="14" y="162" font-size="10.5" fill="var(--bad)">only the last few minutes</text></g></g>
+</svg>
+    </div>
+    <figcaption>Only the first state is what the gateway&#x27;s <code>raze</code> assumes. Cross-tier queries aren&#x27;t snapshot-consistent during a hand-off or a recovery. When an IDB is down, <code>.gw.liveH[]</code> simply leaves it out, so a query returns the RDB&#x27;s last few minutes plus the HDB with no error; check <code>gw(`.gw.health;::)</code> when today&#x27;s counts look low.</figcaption>
   </figure>
 
   <div id="disk" class="step">
@@ -605,15 +634,19 @@ echo '@[use;`kx.log;{-2 "FAIL: ",x}]; -1 "log OK"; exit 0' | command q -q</pre><
     </div>
     <div class="step" id="step-03"><h3><span class="n">03</span>Clean Up Before Every Launch</h3>
       <p>Run this from a normal terminal. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>.</p>
-      <div class="code"><pre>cd ~/Code/blueprints-scalable-ingestion &amp;&amp; ./down.sh --clean-tp-logs; pkill -f datagen_feed.q
+      <div class="code"><pre>cd ~/Code/blueprints-scalable-ingestion &amp;&amp; ./down.sh --clean-tp-logs
+for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done   <span class="c"># only feeds started from this folder</span>
 mkdir -p logs data/hdb data/segment0/sym data/segment1/sym
 [ -f data/hdb/par.txt ] || printf '../segment0/sym\n../segment1/sym\n' &gt; data/hdb/par.txt
-rm -rf data/segment{0,1}/sym/today; rm -f data/segment{0,1}/sym20*</pre></div>
+rm -rf data/segment{0,1}/sym/today; rm -f data/segment{0,1}/sym20*
+<span class="c"># to start from no history at all, also delete every past date and the sym file:</span>
+<span class="c"># rm -rf data/segment{0,1}/sym/20* data/hdb/sym</span></pre></div>
     </div>
     <div class="step" id="step-04"><h3><span class="n">04</span>Start, One Process per Tab</h3>
       <p>Install the launch configuration once, then open <b>Launch Configuration → Sharded TP</b> from Warp's Command Palette. You get 12 tabs: <code>CTRL</code>, then <code>TP0</code> <code>IDB0</code> <code>RDB0</code> <code>WDB0</code>, <code>TP1</code> <code>IDB1</code> <code>RDB1</code> <code>WDB1</code>, <code>HDB</code>, <code>GW</code> and <code>FEED</code>.</p>
       <div class="code"><pre>mkdir -p ~/.warp/launch_configurations
-cp ~/Downloads/sharded-tp.yaml ~/.warp/launch_configurations/</pre></div>
+cp ~/Downloads/sharded-tp.yaml ~/.warp/launch_configurations/
+sed -i &#x27;&#x27; &quot;s#/Users/you#$HOME#&quot; ~/.warp/launch_configurations/sharded-tp.yaml   <span class="c"># point every tab at your home folder</span></pre></div>
       <details><summary>Show sharded-tp.yaml</summary>
         <div class="code"><pre class="tall">---
 # Warp launch configuration: KX sharded tickerplant, one process per tab.
@@ -628,73 +661,73 @@ windows:
       - title: CTRL
         color: green
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: ctrl_title(){ printf &quot;\033]0;CTRL\007&quot;; }; precmd_functions+=(ctrl_title); ctrl_title; echo &quot;Control tab. Run the cleanup step BEFORE launching; stop with ./down.sh --clean-tp-logs; pkill -f datagen_feed.q&quot;
       - title: TP0
         color: blue
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;TP0\007&quot;; sleep 3 &amp;&amp; q tick/tick.q sym data/segment0 -p 5010
       - title: IDB0
         color: blue
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;IDB0\007&quot;; sleep 5 &amp;&amp; q sharded/idb.q -p 5015 -idbdir $PWD/data/segment0/sym -hdbdir $PWD/data/hdb
       - title: RDB0
         color: blue
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;RDB0\007&quot;; sleep 7 &amp;&amp; q sharded/rdb.q localhost:5010 localhost:5012 -p 5011 -name rdb0 -maxmb 3000
       - title: WDB0
         color: blue
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;WDB0\007&quot;; sleep 9 &amp;&amp; q sharded/wdb.q localhost:5010 localhost:5012 -p 5013 -hdbdir $PWD/data/hdb -eoi 5 -idb localhost:5015 -rdb localhost:5011
       - title: TP1
         color: magenta
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;TP1\007&quot;; sleep 3 &amp;&amp; q tick/tick.q sym data/segment1 -p 5020
       - title: IDB1
         color: magenta
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;IDB1\007&quot;; sleep 5 &amp;&amp; q sharded/idb.q -p 5025 -idbdir $PWD/data/segment1/sym -hdbdir $PWD/data/hdb
       - title: RDB1
         color: magenta
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;RDB1\007&quot;; sleep 7 &amp;&amp; q sharded/rdb.q localhost:5020 localhost:5012 -p 5021 -name rdb1 -maxmb 3000
       - title: WDB1
         color: magenta
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;WDB1\007&quot;; sleep 9 &amp;&amp; q sharded/wdb.q localhost:5020 localhost:5012 -p 5023 -hdbdir $PWD/data/hdb -eoi 5 -idb localhost:5025 -rdb localhost:5021
       - title: HDB
         color: cyan
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;HDB\007&quot;; sleep 11 &amp;&amp; q tick/hdb.q data/hdb -p 5012 -shards 2
       - title: GW
         color: cyan
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;GW\007&quot;; sleep 13 &amp;&amp; q sharded/shardedgw.q -rdb0 :localhost:5011 -rdb1 :localhost:5021 -idb0 :localhost:5015 -idb1 :localhost:5025 -hdb :localhost:5012 -p 5030
       - title: FEED
         color: yellow
         layout:
-          cwd: /Users/rohanshilohshah/Code/blueprints-scalable-ingestion
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
             - exec: printf &quot;\033]0;FEED\007&quot;; sleep 16 &amp;&amp; q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 5000 -trades 250
 </pre></div>
@@ -748,7 +781,8 @@ q)gw(`.gw.help;::)</pre></div>
     </div>
     <div class="step" id="step-07"><h3><span class="n">07</span>Stop</h3>
       <p>Close the Warp window, or run this from <code>CTRL</code>. <code>down.sh</code> clears the listening ports, but the feed has no port, so stop it by name.</p>
-      <div class="code"><pre>./down.sh --clean-tp-logs; pkill -f datagen_feed.q</pre></div>
+      <div class="code"><pre>./down.sh --clean-tp-logs
+for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done   <span class="c"># only feeds started from this folder</span></pre></div>
     </div>
   </div>
   </div>
@@ -903,6 +937,7 @@ q).idb.reload[]                    <span class="c">/ "IDB loaded: +0 new (n tota
       <p><code>data/hdb</code> holds only <code>par.txt</code> and the shared <code>sym</code> file. The data lives in the segments, and each segment holds the <b>same dates</b> for its own half of the symbols. kdb+ reads both segments as one table.</p>
       <p>Because both WDBs enumerate against the same <code>data/hdb/sym</code>, a symbol has the same enum index in every segment.</p>
       <p class="notice">The HDB is empty until the first end of day, about 4 minutes after the feed starts.</p>
+      <p>Started as it is here, the HDB reads the two segments one after the other. With secondary threads, for example <code>-s 2</code> on its command line if your licence allows them, kdb+ reads them in parallel, one thread per segment, which is the point of putting segments on separate disks.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre>cat data/hdb/par.txt                    # ../segment0/sym  ../segment1/sym
@@ -1049,14 +1084,14 @@ q)count trade              <span class="c">/ about 10 s later: back down after t
   <div class="lab" id="lab-g">
     <div class="notes">
       <h3><span class="n">G</span>The Tier Hand-off: Gap or Confirmed</h3>
-      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag t0">WDB0</span></div>
-      <p>The "failover" in the Tick-X comparison is this hand-off: the moment a slice of rows leaves the RDB and becomes visible in the IDB. The blueprint's code does it like this:</p>
+      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag t0">WDB0</span><span class="tag tun">untested</span></div>
+      <p>The "failover" in the Tick-X comparison is this hand-off: the moment a slice of rows leaves the RDB and becomes visible in the IDB. This checkout of the blueprint (commit <code>0f3248c</code>, 12 August 2026) does it like this:</p>
       <div class="code"><pre><span class="c">/ sharded/wdb.q, end of .wdb.flush</span>
 .wdb.sigRDB[cutoff];   <span class="c">/ async: RDB, drop rows &lt; cutoff</span>
 .wdb.sigIDB[]          <span class="c">/ async: IDB, load the new partition</span></pre></div>
       <p>Both calls are fire-and-forget, and the purge goes out first. Until the IDB finishes loading, the rows just below <code>cutoff</code> are in <b>neither</b> tier.</p>
       <p>In Tick-X, the watermark travels through the tickerplant itself. Every subscriber therefore sees it in the same order as the data, and no gap can open.</p>
-      <p class="warn">The confirmed version swaps the gap for a brief overlap. Rows sit in both tiers until the purge lands, and the WDB's flush now waits on the IDB. That trade-off is why the authors chose async.</p>
+      <p class="warn">The confirmed version swaps the gap for a brief overlap. Rows sit in both tiers until the purge lands, and the WDB's flush now waits on the IDB. This checkout chooses async and accepts the gap. The KX article describes the confirmed version, as the blueprint stood when the article was written.</p>
     </div>
     <div class="cmds">
       <p><b>1. Catch the gap.</b> This sampler polls the RDB first and the IDB second, every 20 ms. Rows moving between the two reads can only shrink the measured gap, so anything it records is a real gap. In a steady state, the RDB's oldest row sits right after the IDB's newest one.</p>
@@ -1074,7 +1109,13 @@ q)select n:count i, worst:max g from gaps   <span class="c">/ g ≈ one flush of
 q).wdb.sigRDB0:.wdb.sigRDB                      <span class="c">/ keep the original</span>
 q).wdb.sigRDB:{[cutoff] if[.wdb.idbH&lt;=0;.wdb.idbH:hopen .wdb.idb]; .wdb.idbH".idb.reload[]"; .wdb.sigRDB0 cutoff}
 q)\t .wdb.flush[]                               <span class="c">/ ms per flush now includes the IDB load</span></pre></div>
-      <p><b>3. Re-run the sampler</b> from step 1, starting from <code>gaps:</code>. The table should stay empty. To go back to the original behaviour:</p>
+      <p><b>3. Re-run the sampler.</b> Empty the table from step 1, start the timer again, and wait another minute. This time it should stay empty. To go back to the original behaviour afterwards, restore the purge:</p>
+      <div class="code"><pre><span class="c">/ CTRL tab</span>
+q)gaps:0#gaps
+q)\t 20
+<span class="c">/ …wait about a minute…</span>
+q)\t 0
+q)count gaps                              <span class="c">/ 0</span></pre></div>
       <div class="code"><pre><span class="c">/ WDB0 tab</span>
 q).wdb.sigRDB:.wdb.sigRDB0</pre></div>
       <p class="warn">Ignore rows logged around an end of day, when one tier is empty and the subtraction is meaningless.</p>
@@ -1105,7 +1146,8 @@ q).met.maxBytes:`long$3000*1e6; .met.memWarned:0b</pre></div>
       <p><b>2. Watch basic mode hit the cap.</b> Stop the sharded stack and run the cleanup step first. A 3000 MB cap at BBO=5000 is reached in about a minute.</p>
       <div class="code"><pre><span class="c"># CTRL tab, shell: stop the sharded stack (or close its Warp window), clean up, start basic mode</span>
 cd ~/Code/blueprints-scalable-ingestion
-./down.sh --clean-tp-logs; pkill -f datagen_feed.q
+./down.sh --clean-tp-logs
+for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done
 RDB_MAXMB=3000 BBO=5000 TRADES=250 SPEEDUP=100 DASHBOARD=0 ./up-basic.sh
 grep -m1 'soft memory cap' logs/rdb_basic.log     <span class="c"># after about a minute</span></pre></div>
       <div class="code"><pre><span class="c">/ new terminal: q</span>
@@ -1121,7 +1163,7 @@ q)gw(`.gw.throughput;0D00:00:15)       <span class="c">/ rows_per_sec stays up, 
   <div class="lab" id="lab-i">
     <div class="notes">
       <h3><span class="n">I</span>A TP Log That Says How Far It's Safe to Read</h3>
-      <div class="where">Run in <span class="tag tany">CTRL</span></div>
+      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag tun">untested</span></div>
       <p>From <a href="https://www.mindfruit.co.uk/posts/2025/10/shared-memory-tickerplant-log-files/">Mindfruit: Shared Memory Tickerplant Log Files</a>. If the TP log itself is the transport, for example in shared memory instead of TCP, readers need a safe way to know how much has been written. A growing file size isn't enough: a reader can see the new length before the write behind it has finished. That's the same reason readers of a normal TP log must not read past <code>.u.i</code>.</p>
       <p>The trick is to make the first message in the log a kdb+ call, <code>(`.mg.hdr; offset)</code>. Its 64-bit value always lands at <b>byte 24</b>, which is 8-byte aligned and on the first page. After each append, the writer overwrites it with the offset of the newest message. Readers can poll those 8 bytes.</p>
       <p class="notice">Because the header is just another message, <code>-11!</code> still replays the file. A replaying process only needs a dummy <code>.mg.hdr</code>. Live subscribers would need custom reading code.</p>
@@ -1152,7 +1194,7 @@ q)hclose h; hdel L</pre></div>
   <div class="lab" id="lab-j">
     <div class="notes">
       <h3><span class="n">J</span>A CEP Across Both Shards, and a Slow Consumer</h3>
-      <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span></div>
+      <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span><span class="tag tun">untested</span></div>
       <p>A CEP that needs every symbol, such as a market-wide VWAP board, has to subscribe to <b>both</b> tickerplants. That's the consumer-side cost of sharding.</p>
       <p>The second half shows why stacks add a chained TP. If a subscriber stops reading, the TP keeps writing to its socket and the backlog builds up in TP memory, visible in <code>.z.W</code>.</p>
       <p class="notice">This lab only subscribes to <code>trade</code> (about 25K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
@@ -1180,11 +1222,11 @@ q)hclose each (h0;h1)</pre></div>
   <div class="lab" id="lab-k">
     <div class="notes">
       <h3><span class="n">K</span>Driving tick.q and u.q by Hand</h3>
-      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag tany">new q</span></div>
+      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
       <p><b>1. Publish.</b> A feed is any process that calls <code>.u.upd[table;data]</code>. The blueprint's feed already sends a timespan in the first column, so the TP keeps that <i>event</i> time and doesn't stamp <code>.z.P</code>. Your row should use the simulated clock as well, or the WDB's cutoff will jump.</p>
       <p class="warn">The TP never checks the shard key. If you publish AAPL to TP1, it's accepted, stored in RDB1, and then invisible to a routed gateway query. The feed is solely responsible for routing.</p>
       <p><b>2. Subscribe.</b> <code>.u.sub</code> replaces your subscription for that table, <code>.u.add</code> unions more syms into it, and <code>.z.pc</code> removes you from <code>.u.w</code> when you disconnect. Filtering is by sym only, through <code>.u.sel</code>.</p>
-      <p><b>3. Chain.</b> KX's <code>chainedtick.q</code> subscribes to a TP and republishes on its own timer, without a log. Slow consumers attach to it, so TP0's <code>.z.W</code> stays flat.</p>
+      <p><b>3. Chain.</b> KX's <code>chainedtick.q</code> subscribes to a TP and republishes on its own timer, without a log. Slow consumers attach to it, so TP0's <code>.z.W</code> stays flat. It carries only shard 0 (A–M): a consumer that needs every symbol needs a second chained TP off TP1, for example on 5120.</p>
       <p class="vlink">Variant <a href="#lab-kplus">K+</a> makes the gateway async, so one slow query no longer blocks every client.</p>
     </div>
     <div class="cmds">
@@ -1293,12 +1335,12 @@ q)system"sleep 20"                  <span class="c">/ now 5110's queue grows; TP
   <div class="lab variant" id="lab-eplus">
     <div class="notes">
       <h3><span class="n">E+</span>Sort Workers at End of Day</h3>
-      <div class="where">Extends <a href="#lab-e">E</a> · Rule <a href="#rule-2">2</a> · Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span></div>
+      <div class="where">Extends <a href="#lab-e">E</a> · Rule <a href="#rule-2">2</a> · Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span><span class="tag tun">untested</span></div>
       <div class="changes"><b>Changes vs blueprint</b> New <code>variants/sortw.q</code> and <code>variants/wdbsort.q</code>. WDB0 runs the copy, and two workers listen on 5016 and 5017.<br><b>Revert</b> <code>pkill -f sortw.q; rm -rf variants</code>, then restore the launch configuration.</div>
       <p>In <a href="#lab-e">Lab E</a> the WDB flushes, then reads the whole day back, sorts it and writes it out, all before it reads its next message from the TP. For those seconds it's a slow consumer, which is exactly what rule 2 warns about.</p>
       <p>Here the WDB keeps one job. At <code>.u.end</code> it flushes the remainder, renames <code>today/</code> to <code>eod&lt;date&gt;/</code>, and sends <code>.sort.run</code> to one worker per table. Then it goes straight back to the feed. Each worker sorts its table, applies <code>p#</code>, writes <code>&lt;date&gt;/&lt;table&gt;/</code> and calls back. When the last one reports, the WDB removes the staging folder, signals the HDB and rebuilds the IDB.</p>
       <p class="notice">Splayed tables are independent directories, so trade and bbo sort in parallel, and end of day takes as long as the biggest table. Until the workers finish, yesterday stays in IDB0, so the data is never unavailable. AquaQ's TorQ uses the same design: a WDB that coordinates separate sort processes. Colm McCarthy&#x27;s writedown paper suggests the same split, and notes the HDB still can&#x27;t see the new date until the sort finishes.</p>
-      <p class="warn">This is untested. While the workers run, IDB0 holds yesterday and today together, and its rows have no date column, so an intraday query through the gateway can return both days for a few seconds. The workers re-read the sym file at each run, so they must start after step 03.</p>
+      <p class="warn">While the workers run, IDB0 holds yesterday and today together, and its rows have no date column, so an intraday query through the gateway can return both days for a few seconds. The workers re-read the sym file at each run, so they must start after step 03.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre class="tall"><span class="c"># shell, in the repo: a sort worker, and a WDB that hands end of day to it</span>
@@ -1324,10 +1366,11 @@ cat &gt;&gt; variants/wdbsort.q &lt;&lt;'EOF'
   t:tables`.; t@:where `g=attr each t@\:`sym;
   {if[count v:value x; (` sv .wdb.tmp,`$string .wdb.i,x,`) set .Q.en[.wdb.hdb]@[;`sym;`g#]0!v]} each t except `metrics;
   @[`.;t;0#]; @[;`sym;`g#] each t;
+  system"mkdir -p today";                         / in case nothing was flushed yet
   system"mv today eod",string d;                 / the finished day leaves today/ in one rename
   .wdb.i+:1;                                     / keep counting: new names never clash with ones the IDB holds
   .sort.pending::.sort.tbls; .sort.day::d; .sort.t0::.z.p;
-  {neg[.sort.h y](`.sort.run;x;.sort.day;y)}[first system"cd"] each .sort.tbls;
+  {neg[.sort.h y](`.sort.run;x;.sort.day;y)}[system"cd"] each .sort.tbls;     / \cd returns a string
   .log.info"EOD ",string[d],": sort handed to workers, WDB back on the feed"};
 .sort.done:{[t]
   .sort.pending::.sort.pending except t;
@@ -1397,7 +1440,7 @@ sed -i '' 's#q variants/wdbsort.q localhost:5010#q sharded/wdb.q localhost:5010#
   <div class="lab variant" id="lab-fplus">
     <div class="notes">
       <h3><span class="n">F+</span>Restarting the WDB from a Checkpoint</h3>
-      <div class="where">Extends <a href="#lab-f">F</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span><span class="tag t0">WDB0</span></div>
+      <div class="where">Extends <a href="#lab-f">F</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span><span class="tag t0">WDB0</span><span class="tag tun">untested</span></div>
       <div class="changes"><b>Changes vs blueprint</b> New <code>variants/wdbck.q</code>, a copy of <code>wdb.q</code> with checkpoints. WDB0 runs the copy.<br><b>Revert</b> <code>rm -rf variants</code>, then restore the launch configuration (last line of the second block).</div>
       <p><b>The problem.</b> Restart WDB0 mid-day and it replays today&#x27;s TP log from message 1, resets <code>.wdb.i</code> to 0, and flushes everything below the cutoff into a new <code>today/0</code>. The partitions written before the crash are still on disk, so end of day merges those rows twice. The IDB has already loaded a partition named <code>0</code>, so it never reads the new one. McCarthy&#x27;s <code>w.q</code> sidesteps this by deleting its temp data and replaying the whole day, because it&#x27;s &quot;difficult to locate the point in the TP log which was last committed to disk&quot;. This variant records that point.</p>
       <p><b>The idea, from KX RT.</b> RT hands each subscriber message to <code>upd[msg;pos]</code>. The subscriber stores the position next to its own state, and on restart it asks RT for the stream from that position. RT keeps nothing per subscriber. A tickerplant has no position to hand out, but in this repo the TPs run without <code>-t</code>, so a process subscribed to every table gets exactly one message per log entry. Counting <code>upd</code> calls gives the log index.</p>
@@ -1410,7 +1453,7 @@ sed -i '' 's#q variants/wdbsort.q localhost:5010#q sharded/wdb.q localhost:5010#
       </ul>
       <p><b>On restart</b> the WDB skips <code>safe&#x2212;1</code> messages, drops rows below the cutoff in messages up to <code>upto</code>, and replays the rest in full. New partitions are numbered after the highest one on disk. A partition newer than the checkpoint means the WDB died between writing data and writing the checkpoint, so it&#x27;s removed and rebuilt from the log.</p>
       <p class="notice">The checkpoint lives in <code>today/</code>, so end of day removes it along with the data. The IDB and the EOD merge read <code>today/ckpt/trade</code> as missing and skip it. A checkpoint for a different log, because the WDB was down over an end of day, is ignored, and the WDB falls back to a full replay.</p>
-      <p class="warn">This code is untested. With <code>-t</code> the TP batches, positions stop matching the log, and you&#x27;d checkpoint <code>.u.j</code> instead. If the resume line reports an orphan partition, restart IDB0 too, since it may already hold those rows. Partitions left from a missed end of day are a problem the blueprint already has, and this lab doesn&#x27;t fix it. Chronicle Queue&#x27;s named tailers do the same thing in Java: they persist their read index and resume from it.</p>
+      <p class="warn">With <code>-t</code> the TP batches, positions stop matching the log, and you&#x27;d checkpoint <code>.u.j</code> instead. If the resume line reports an orphan partition, restart IDB0 too, since it may already hold those rows. Partitions left from a missed end of day are a problem the blueprint already has, and this lab doesn&#x27;t fix it. Chronicle Queue&#x27;s named tailers do the same thing in Java: they persist their read index and resume from it.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre class="tall"><span class="c"># shell, in the repo: copy wdb.q without its last line (the .u.rep call), then append F+</span>
@@ -1474,7 +1517,7 @@ sed -i '' 's#q variants/wdbck.q localhost:5010#q sharded/wdb.q localhost:5010#' 
       <div class="code"><pre><span class="c">/ CTRL tab, in q: a check that every logged trade is in WDB0 exactly once, in memory or on disk</span>
 q)t0:hopen 5010; w:hopen 5013; r0:hopen 5011; i0:hopen 5015; L:t0".u.L"
 q)upd:{[t;x] if[t=`trade; n+::count first x]}
-q)chk:{s:w"(.wdb.pos;count trade;exec tradeId from raze .wdb.get each {` sv .wdb.tmp,x,`trade`} each key[.wdb.tmp] except `ckpt;.wdb.i)"; n::0; -11!(s 0;L); `msgs`logTrades`inMem`onDisk`dupIds`nextPart!(s 0;n;s 1;count s 2;count[s 2]-count distinct s 2;s 3)}
+q)chk:{s:w"(.wdb.pos;count trade;$[count p:key[.wdb.tmp] except `ckpt; exec tradeId from raze .wdb.get each {` sv .wdb.tmp,x,`trade`} each p; `long$()];.wdb.i)"; n::0; -11!(s 0;L); `msgs`logTrades`inMem`onDisk`dupIds`nextPart!(s 0;n;s 1;count s 2;count[s 2]-count distinct s 2;s 3)}
 q)chk[]                         <span class="c">/ logTrades = inMem+onDisk, dupIds = 0</span>
 q)w"get ` sv .wdb.tmp,`ckpt"    <span class="c">/ (safe; cutoff; upto; last partition; log)</span>
 q)w"(.wdb.pos;count .wdb.msgs)"  <span class="c">/ position, and messages still holding unflushed rows</span></pre></div>
@@ -1607,7 +1650,7 @@ q)h:hopen 5012; h"select n:count i, u:count distinct tradeId by date from trade 
   <div class="lab variant" id="lab-hplus">
     <div class="notes">
       <h3><span class="n">H+</span>Hard Limits: -w, -T and -g</h3>
-      <div class="where">Extends <a href="#lab-h">H</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">HDB</span><span class="tag t0">RDB0</span><span class="tag tany">CTRL</span><span class="tag tany">new q</span></div>
+      <div class="where">Extends <a href="#lab-h">H</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">HDB</span><span class="tag t0">RDB0</span><span class="tag tany">CTRL</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
       <div class="changes"><b>Changes vs blueprint</b> Runtime settings only: <code>\T</code> on the HDB and <code>\g</code> on RDB0, plus a throwaway q on 5099.<br><b>Revert</b> <code>\T 0</code> on the HDB and <code>\g 0</code> on RDB0.</div>
       <p>Rule 4 says lightweight processes should be constrained and allowed to fail, then restarted. <a href="#lab-h">Lab H</a>'s <code>-maxmb</code> is the gentle version: the RDB drops batches and stays up. kdb+ also has hard limits, which suit processes that are cheap to restart.</p>
       <ul>
@@ -1675,12 +1718,12 @@ while :; do q -w 200 -p 5099; echo "exited $?, restarting"; sleep 1; done
   <div class="lab variant" id="lab-jplus">
     <div class="notes">
       <h3><span class="n">J+</span>Recovering a CEP Without the Log</h3>
-      <div class="where">Extends <a href="#lab-j">J</a> · Rule <a href="#rule-3">3</a> · Run in <span class="tag t0">TP0</span><span class="tag t1">TP1</span><span class="tag tany">new q</span></div>
+      <div class="where">Extends <a href="#lab-j">J</a> · Rule <a href="#rule-3">3</a> · Run in <span class="tag t0">TP0</span><span class="tag t1">TP1</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
       <div class="changes"><b>Changes vs blueprint</b> Code typed into the TP0 and TP1 consoles wraps <code>.u.upd</code> and <code>.u.endofday</code>. The CEP is a new process on 5041.<br><b>Revert</b> <code>.u.upd:.u.upd0; .u.endofday:.u.eod0</code> on both TPs.</div>
       <p><a href="#lab-j">Lab J</a>'s CEP starts empty, so after a restart its VWAP is wrong until the next day. It could replay the TP log like the RDB does, but that's slow, and it needs the TP's filesystem, which ties the CEP to that machine.</p>
       <p>TorQ's answer is to recover from the RDB. The TP counts rows per table, a subscriber gets that count <i>N</i> when it subscribes, and it asks the RDB for <code>where i&lt;N</code>. That doesn't work here, because the sharded RDB purges after every flush: its row <code>i</code> isn't the TP's row <i>i</i>, and the older rows are in the IDB.</p>
       <p>So this variant uses a watermark the data already carries. <code>tradeId</code> rises in publish order within each shard. The TP remembers the highest id it has published, and returns it in the same call that subscribes the CEP. Every trade at or below it is in IDB + RDB, and every trade above it arrives live. The CEP waits for the RDB to reach the watermark, snapshots both tiers, and then drops live rows at or below it.</p>
-      <p class="warn">This is untested. The one gap is the hand-off in <a href="#lab-g">Lab G</a>: if a flush purges RDB rows before the IDB reloads them, the snapshot misses them. It needs a key that rises in publish order. bbo's <code>seq</code> works the same way, but a real feed with per-source sequences needs one watermark per source.</p>
+      <p class="warn">The one gap is the hand-off in <a href="#lab-g">Lab G</a>: if a flush purges RDB rows before the IDB reloads them, the snapshot misses them. It needs a key that rises in publish order. bbo's <code>seq</code> works the same way, but a real feed with per-source sequences needs one watermark per source.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c">/ TP0 tab, then the same in TP1: remember the highest tradeId published so far</span>
@@ -1737,12 +1780,12 @@ q).u.upd:.u.upd0; .u.endofday:.u.eod0</pre></div>
   <div class="lab variant" id="lab-kplus">
     <div class="notes">
       <h3><span class="n">K+</span>An Async Gateway</h3>
-      <div class="where">Extends <a href="#lab-k">K</a> · Rule <a href="#rule-1">1</a> · Run in <span class="tag tany">shell</span><span class="tag tany">new q</span> ×2</div>
+      <div class="where">Extends <a href="#lab-k">K</a> · Rule <a href="#rule-1">1</a> · Run in <span class="tag tany">shell</span><span class="tag tany">new q</span> ×2<span class="tag tun">untested</span></div>
       <div class="changes"><b>Changes vs blueprint</b> New <code>variants/gwasync.q</code>, a second gateway on 5031 that loads the stock one. The 5030 gateway is untouched.<br><b>Revert</b> Stop the 5031 process, then <code>rm -rf variants</code>.</div>
       <p>The blueprint gateway runs each request to completion. <code>.gw.tradeStats</code> calls every tier with a sync <code>h q</code>, so while one client's HDB query runs, every other client waits, even for <code>1+1</code>. Most clients, such as q consoles, Studio and dashboards, ask synchronously, so you can't fix this on the client side.</p>
       <p>The fix is deferred sync. The gateway takes the sync request, sends the work to the tiers <i>async</i> with a callback, and marks the reply as deferred with <code>-30!(::)</code>. Then it goes back to serving other clients. When every tier has called back, it combines the results and releases the original caller with <code>-30!(handle;0b;result)</code>. If a tier fails, the error is passed through with <code>-30!(handle;1b;msg)</code>.</p>
       <p class="notice">The tiers need no new code: each request ships a small lambda that runs the query and calls <code>.gwa.back</code>. P9 uses the same <code>-30!</code> mechanism for the TP log handshake.</p>
-      <p class="warn">This is untested, and it needs kdb+ 3.6+. A tier that never answers leaves the client waiting forever, so a production version adds a timeout sweep on <code>.z.ts</code>. The stock <code>.gw.*</code> functions on 5031 are still sync, and only <code>.gwa.*</code> are async. Sleeping the HDB also delays any end-of-day reload that arrives meanwhile.</p>
+      <p class="warn">It needs kdb+ 3.6+. A tier that never answers leaves the client waiting forever, so a production version adds a timeout sweep on <code>.z.ts</code>. The stock <code>.gw.*</code> functions on 5031 are still sync, and only <code>.gwa.*</code> are async. Sleeping the HDB also delays any end-of-day reload that arrives meanwhile.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre class="tall"><span class="c"># shell, in the repo: the blueprint gateway plus a deferred-sync layer</span>
@@ -1763,7 +1806,8 @@ cat &gt; variants/gwasync.q &lt;&lt;'EOF'
   .gwa.pend::(enlist id)_.gwa.pend;
   e:{$[0h=type x; `gwaErr~first x; 0b]} each p 2;
   $[any e; -30!(p 0;1b;last first p[2] where e); -30!(p 0;0b;p[3] p 2)]};
-.z.pc:{if[count .gwa.pend; .gwa.pend::(where x=first each .gwa.pend)_.gwa.pend]};   / drop requests from clients that left
+.gwa.pc0:@[value;`.z.pc;{{[x]}}];                       / keep any handler the stock gateway had
+.z.pc:{if[count .gwa.pend; .gwa.pend::(where x=first each .gwa.pend)_.gwa.pend]; .gwa.pc0 x};   / drop requests from clients that left
 / async versions of a few blueprint calls
 .gwa.hdb:{[q] .gwa.ask[enlist .hdb.h;q;first]};
 .gwa.live:{[q] .gwa.ask[.gw.liveH[];q;raze]};
@@ -1866,7 +1910,7 @@ q)-21!`:/tmp/price                                <span class="c">/ ratio, algor
       </div>
       <figcaption>Both mounts load as one database. Moving a date to cheap disk is a directory move plus a reload.</figcaption>
     </figure>
-      <p>The same <code>par.txt</code> that joins the shards here can split by age instead. Keep the last 60 days on fast, small, expensive disk, uncompressed or lightly compressed, along with small hot datasets such as daily OHLC. Put older partitions on slow, big, cheap disk, compressed. Move a date by moving its directory and updating <code>par.txt</code>, and the HDB&#x27;s <code>\l .</code> mounts both as one database.</p>
+      <p>The same <code>par.txt</code> that joins the shards here can split by age instead. Keep the last 60 days on fast, small, expensive disk, uncompressed or lightly compressed, along with small hot datasets such as daily OHLC. Put older partitions on slow, big, cheap disk, compressed. <code>par.txt</code> lists only the two roots, so moving a date between tiers is just moving its directory from one mount to the other and reloading the HDB with <code>\l .</code>, which mounts both as one database.</p>
     </div>
     <div class="shard-note" id="pat-gateways" style="background:var(--code-bg);--bar:var(--sh-strong)">
       <div class="note-title">Gateways at Scale</div>
@@ -2009,7 +2053,7 @@ q)-21!`:/tmp/price                                <span class="c">/ ratio, algor
   <div class="lab" id="perf-collector">
     <div class="notes">
       <h3><span class="n">P1</span>A 30-Second Stats Collector</h3>
-      <div class="where">Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span><span class="tag t0">any tab</span></div>
+      <div class="where">Run in <span class="tag tany">shell</span><span class="tag tany">CTRL</span><span class="tag t0">any tab</span><span class="tag tun">untested</span></div>
       <p><code>perf.q</code> wraps the process's update entry point: <code>.u.upd</code> on a TP, <code>upd</code> on an RDB or WDB. It times every call and counts messages and rows per table. It also chains onto the existing <code>.z.ts</code> without replacing it, so the TP's end-of-day check and the WDB's flush keep running.</p>
       <p>Every 30 s it upserts one row into the keyed table <code>.perf.stats</code> and one row per table into <code>.perf.bytbl</code>. It keeps a day of history.</p>
       <p class="notice">Processes that have no <code>upd</code>, such as IDB, HDB and GW, still record memory, CPU and queue depth. Nothing is lost: the original <code>upd</code> and <code>.z.ts</code> still run inside the wrappers, and <code>.perf.stop[]</code> puts them back.</p>
@@ -2106,11 +2150,11 @@ q).perf.snap:{q:"j"$sum each .z.W; if[count b:where q>.perf.qlimit; -2 string[.z
       <p class="warn">The only change from the article: the RDB's <code>system"sleep 10s"</code> became <code>"sleep 10"</code>, because macOS <code>sleep</code> takes plain seconds. <code>-25!</code> needs kdb+ 4.1 or KDB-X.</p>
     </div>
     <div class="cmds">
-      <div class="code"><pre>bash ~/Downloads/tplog-demo.sh            # creates ~/Code/tplog-demo/{vanilla,fast}
+      <div class="code"><pre>bash ~/Code/tickerplant.ai/scratch/tplog-demo.sh   # creates ~/Code/tplog-demo/{vanilla,fast}
 
 <span class="c"># vanilla, one terminal each (log written to ./sym&lt;date&gt;)</span>
 cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick.q sym . -p 5090
-cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick/r.q :5090 :5093 -p 5092
+cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick/r.q :5090 :5093 -p 5092   <span class="c"># :5093 is the HDB r.q would reload at end of day; nothing needs to run there</span>
 
 <span class="c"># fast, start in this order: TP, tplogger, RDB (log written to ./tplog&lt;date&gt;)</span>
 cd ~/Code/tplog-demo/fast &amp;&amp; q tick.q sym -p 5090
@@ -2118,7 +2162,189 @@ cd ~/Code/tplog-demo/fast &amp;&amp; q tick/tplogger.q :5090 -p 5091
 cd ~/Code/tplog-demo/fast &amp;&amp; q tick/r.q :5090 -p 5092
 
 <span class="c"># between runs: stop everything and delete the logs</span>
-pkill -f 'q tick' ; rm -f ~/Code/tplog-demo/*/sym20* ~/Code/tplog-demo/*/tplog20*</pre></div>
+kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; rm -f ~/Code/tplog-demo/*/sym20* ~/Code/tplog-demo/*/tplog20*</pre></div>
+      <details><summary>Show tplog-demo.sh</summary>
+        <div class="code"><pre class="tall">#!/usr/bin/env bash
+# tplog-demo.sh: builds two side-by-side tick stacks for throughput experiments
+#   vanilla/  KX kdb-tick as shipped (TP logs every update itself)
+#   fast/     Alvi Kabir's "q Tips: Optimizing Your Real-Time" Part 4 code:
+#             tplogger (decoupled, batched, memory-mappable log), -25! broadcast,
+#             automatic pause/resume of slow subscribers with partial log replay
+# Both use ports 5090 (TP), 5091 (tplogger), 5092 (RDB) so they never touch the live sharded stack.
+# Usage:  bash tplog-demo.sh   (creates ~/Code/tplog-demo)
+set -euo pipefail
+D="${1:-$HOME/Code/tplog-demo}"
+mkdir -p "$D/vanilla/tick" "$D/fast/tick"
+
+SCHEMA='t:([]time:`timespan$();sym:`symbol$();seqno:`long$();price:`float$();size:`long$());'
+
+# ---------- vanilla: straight from KxSystems/kdb-tick ----------
+for f in tick.q tick/u.q tick/r.q; do
+  curl -fsSLo "$D/vanilla/$f" "https://raw.githubusercontent.com/KxSystems/kdb-tick/master/$f"
+done
+echo "$SCHEMA" &gt; "$D/vanilla/tick/sym.q"
+
+# ---------- fast: Part 4 code as published ----------
+echo "$SCHEMA" &gt; "$D/fast/tick/sym.q"
+
+cat &gt; "$D/fast/tick/util.q" &lt;&lt;'EOF'
+\d .u
+get_log:{hsym `$"tplog",string x}
+log_count:{@[count get@;x;0]}
+replay:{
+  if[y&gt;z;'"invalid range"];
+  upds:get f:get_log x;
+  if[y&gt;=c:count upds;:()];
+  z:min (c;z);
+  -1 string[.z.P],"::","," sv ("Replaying ",1_string f;"start:",string y;"end:",string z);
+  ps:@[get;`.z.ps;{{value x;}}];
+  while[y&lt;z;ps upds[y];y+:1;];
+ }
+EOF
+
+cat &gt; "$D/fast/tick/u.q" &lt;&lt;'EOF'
+\d .u
+init:{s::t!count[t::tables`.]#enlist ()!()}
+
+del:{
+  if[not count s x;:()];
+  if[not count k:first where y in/:s[x];:()];
+  s[x;k]_:s[x;k]?y;
+  if[not count s[x;k];s[x]:enlist[k] _ s x];
+ };
+
+.z.pc:{del[;x]each t};
+
+sel:{$[y~enlist`;x;select from x where sym in y]}
+
+pub:{[t;x]{[t;x;syms;hdls]if[count x:sel[x;syms];-25!(hdls except key paused;(`upd;t;x))]}[t;x]'[key s t;value s t]}
+
+add:{del[x;.z.w];k:$[null y;(::);asc] (),y;s[x;enlist k]:enlist $[count s x;s[x;k];`int$()],.z.w;(x;$[98=type v:value x;@[0#v;`sym;`g#];'"not table"])}
+
+sub:{if[x~`;:sub[;y]each t];if[not x in t;'x];del[x].z.w;add[x;y]}
+
+end:{-25!(all_hdls[];(`.u.end;x))}
+
+// new additions
+paused:(`int$())!`long$();
+
+all_hdls:{distinct (raze/)value each value s}
+pause_sub:{
+  hdls:distinct all_hdls[] inter ((),x) except key paused;
+  if[count hdls;-1 string[.z.P],"::","Paused handles:",-3!hdls];
+  paused[hdls]:i;
+ }
+resume_sub:{
+  if[not count paused;:()];
+  unpaused:(k where (k:key paused) in (),x)#paused;
+  if[count unpaused;
+    {neg[x](`.u.replay;d;y;i)}'[key unpaused;value unpaused];
+    paused::k _ paused;
+    -1 string[.z.P],"::","Resumed handles:",-3!k;
+  ];
+ }
+EOF
+
+cat &gt; "$D/fast/tick.q" &lt;&lt;'EOF'
+" " sv ("kdb+tick";string .z.K;string .z.k)
+system"l tick/",(src:first .z.x,enlist"sym"),".q"
+if[not system"p";system"p 5010"]
+
+\l tick/u.q
+\l tick/util.q
+\d .u
+MAX_OUTPUT_BYTES:1024*1024; //1MB
+ld:{i::@[.u.log_count;.u.get_log x;0];};
+tick:{init[];if[not min(`time`sym~2#key flip value@)each t;'`timesym];@[;`sym;`g#]each t;d::.z.D;ld d};
+endofday:{end d;d+:1;0(`.u.ld;d)};
+ts:{
+  if[d&lt;x;
+    if[d&lt;x-1;system"t 0";'"more than one day?"];
+    endofday[];
+  ];
+  pause_sub[where .z.W &gt; MAX_OUTPUT_BYTES];
+  resume_sub[where .z.W &lt;= MAX_OUTPUT_BYTES];
+ };
+
+if[system"t";
+  .z.ts:{pub'[t;value each t];i+::sum 0&lt;{count value x} each t;@[`.;t;@[;`sym;`g#]0#];ts .z.D};
+  upd:{[t;x]
+    if[not -16=type first first x;
+      if[d&lt;"d"$a:.z.P;.z.ts[]];
+      a:"n"$a;
+      x:$[0&gt;type first x;a,x;(enlist(count first x)#a),x]];
+    t insert x;
+ }];
+
+if[not system"t";system"t 1000";
+  .z.ts:{ts .z.D};
+  upd:{[t;x]
+    ts"d"$a:.z.P;
+    if[not -16=type first first x;a:"n"$a;x:$[0&gt;type first x;a,x;(enlist(count first x)#a),x]];
+    f:key flip value t;
+    pub[t;$[0&gt;type first x;enlist f!x;flip f!x]];
+    i+:1;
+ }];
+
+\d .
+.u.tick[src];
+EOF
+
+cat &gt; "$D/fast/tick/tplogger.q" &lt;&lt;'EOF'
+\l tick/util.q
+upds:();
+FLUSH_THRESHOLD:10000;
+upd:{
+  upds,:enlist (`upd;x;y);
+  .u.lc+:1;
+  if[FLUSH_THRESHOLD&lt;count upds;flush[];];
+ }
+create_log:{if[not count key x;x set ();];}
+flush:{
+  .u.log_file upsert upds;
+  upds::();
+ }
+.u.start:{
+  create_log .u.log_file:.u.get_log .u.d:x;
+  .u.lc:.u.log_count .u.log_file;
+ }
+.u.end:{flush[];.u.start x+1;}
+.z.ts:.z.exit:{flush[];}
+.u.init:{
+  if[not system"t";system "t 30000";];
+  .u.tp_handle:hopen `$":",first .z.x,enlist(":5010");
+  .u.start last .u.tp_handle"(.u.sub[`;`];.u.d)";
+ }
+.u.init[];
+EOF
+
+# One change from the article: macOS sleep takes plain seconds, so "10s" became "10".
+cat &gt; "$D/fast/tick/r.q" &lt;&lt;'EOF'
+\l tick/util.q
+.u.end:{t:tables`.;t@:where `g=attr each t@\:`sym;.[;();0#]each t;@[;`sym;`g#] each t;};
+.u.tp_h:hopen `$":",first .z.x,enlist ":5010";
+upd:insert;
+replay:{
+  (t;(i;dt)):x;
+  (.[;();:;].)each t;
+  f:.u.get_log dt;
+  last_count:.u.log_count f;
+  try:0;
+  while[(try&lt;5) and i&gt;last_count;
+    system"sleep 10";
+    if[last_count = curr_count:.u.log_count f;
+      try+:1;
+      last_count:curr_count;
+    ];
+  ];
+  .[.u.replay;(dt;0;i);()];
+ };
+
+replay (.u.tp_h)"(.u.sub[`;`];`.u `i`d)";
+EOF
+
+echo "Built $D/vanilla and $D/fast"</pre></div>
+      </details>
       <div class="code"><pre><span class="c">/ a do-nothing extra subscriber, for the subscriber-count experiments</span>
 q)upd:{[t;x]}; .u.end:{[d]}; h:hopen 5090; h"(.u.sub[`;`];1b)"</pre></div>
     </div>
@@ -2127,7 +2353,7 @@ q)upd:{[t;x]}; .u.end:{[d]}; h:hopen 5090; h"(.u.sub[`;`];1b)"</pre></div>
   <div class="lab" id="perf-batch">
     <div class="notes">
       <h3><span class="n">P3</span>Rows per Message</h3>
-      <div class="where">Run in <span class="tag tany">vanilla TP</span></div>
+      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tun">untested</span></div>
       <p>q is a vector language. A 10-row update costs barely more than a 1-row update, so batching at the feed is the cheapest optimization there is. Each loop below pushes the same 1M rows through <code>.u.upd</code>, including the log write and the publish to the RDB.</p>
       <p class="notice">The blueprint's feed already sends one batch per sub-tick per table. Check its batch size on TP0 with <code>rowps%msgps</code> from P1.</p>
     </div>
@@ -2145,7 +2371,7 @@ q).u.i                                    <span class="c">/ messages logged</spa
   <div class="lab" id="perf-logging">
     <div class="notes">
       <h3><span class="n">P4</span>The Cost of Logging, and a Decoupled Logger</h3>
-      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">fast TP</span></div>
+      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">fast TP</span><span class="tag tun">untested</span></div>
       <p>In vanilla <code>tick.q</code>, every update is appended to the log before <code>.u.upd</code> returns. Kabir measured that as more than half the TP's time.</p>
       <p>The fast stack moves logging into a subscriber, <code>tplogger.q</code>, which buffers 10,000 messages and writes them with one <code>upsert</code>. The TP then only publishes. The RDB's replay waits until the logger has caught up with the TP's <code>.u.i</code>.</p>
       <p class="warn">The trade-off is durability. A message the TP has published may not be on disk yet: up to 10,000 messages, or 30 s if the logger's timer flushes first.</p>
@@ -2164,7 +2390,7 @@ q)h:hopen 5091; h".u.lc"                  <span class="c">/ logger's count catch
   <div class="lab" id="perf-subs">
     <div class="notes">
       <h3><span class="n">P5</span>Subscribers and Broadcast</h3>
-      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">fast TP</span><span class="tag t0">TP0</span></div>
+      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">fast TP</span><span class="tag t0">TP0</span><span class="tag tun">untested</span></div>
       <p>Vanilla <code>u.q</code> serializes the same message once <i>per subscriber</i>. The TP also writes to every subscriber's queue before any of them is flushed, so adding a subscriber slows the ones already there.</p>
       <p><code>-25!(handles;msg)</code> serializes once and sends to every handle in the list. The fast stack's <code>.u.s</code> groups handles by sym filter, so a whole group is one call.</p>
       <p class="notice">Each blueprint TP has two full-universe subscribers, its RDB and its WDB, so the patch on the right gives a small, measurable gain there. Compare TP0's <code>avgus</code> in P1 before and after.</p>
@@ -2184,17 +2410,17 @@ q).u.pub:.u.pub0                          <span class="c">/ undo</span></pre></d
   <div class="lab" id="perf-timer">
     <div class="notes">
       <h3><span class="n">P6</span>Publish on a Timer</h3>
-      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">vanilla RDB</span></div>
+      <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tany">vanilla RDB</span><span class="tag tun">untested</span></div>
       <p>With <code>-t 100</code> the TP inserts each update into its own tables and publishes everything once per 100 ms. <code>.u.upd</code> stays as cheap as before, but the RDB gets 10 bulk inserts a second instead of thousands of small ones. Kilpatrick saw the RDB's CPU fall from 12% to 0.1%.</p>
       <p class="warn">The cost is up to 100 ms of extra latency. The blueprint's TPs run real-time (no <code>-t</code>), and the mode is fixed at start-up.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c"># stop the old stack and delete its log, then start the TP in batch mode and the RDB</span>
-pkill -f 'q tick' ; rm -f ~/Code/tplog-demo/vanilla/sym20*
+kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; rm -f ~/Code/tplog-demo/vanilla/sym20*
 cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick.q sym . -p 5090 -t 100     <span class="c"># terminal 1: TP</span>
 cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick/r.q :5090 :5093 -p 5092    <span class="c"># terminal 2: RDB</span></pre></div>
       <div class="code"><pre><span class="c">/ RDB console (terminal 2): load the collector before sending load</span>
-q)\l /Users/rohanshilohshah/Code/blueprints-scalable-ingestion/perf.q</pre></div>
+q)\l /Users/you/Code/tickerplant.ai/perf.q          <span class="c">/ absolute path, with your home folder</span></pre></div>
       <div class="code"><pre><span class="c">/ new q (a client), not the TP console, so the TP's timer gets to run between messages</span>
 q)h:hopen 5090; do[1000000;neg[h](`.u.upd;`t;(`a;0;1f;1))]; h""
 <span class="c">/ RDB console, 30 s later. Then repeat everything with the TP started without -t, and compare</span>
@@ -2249,7 +2475,7 @@ upd:{[t;x] buf,:enlist(t;x)}                  <span class="c">/ returns at once:
   <div class="lab" id="perf-slow">
     <div class="notes">
       <h3><span class="n">P7</span>Pausing and Resuming a Slow Consumer</h3>
-      <div class="where">Run in <span class="tag tany">fast stack</span><span class="tag tany">new q</span></div>
+      <div class="where">Run in <span class="tag tany">fast stack</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
       <p>Every second, the fast TP checks <code>.z.W</code>. A handle with more than 1 MB queued is <b>paused</b>: it is skipped when publishing, and <code>.u.i</code> at that moment is recorded. When its queue drains it is <b>resumed</b>, and the TP asks it to call <code>.u.replay</code> for exactly the messages it missed, from the memory-mapped log.</p>
       <p class="notice">Order is preserved, because the TP is the only source for both the live stream and the log.</p>
       <p class="warn">Expect several pause/resume cycles before the TCP send buffer fills. A subscriber hovering at the threshold flaps, so production versions add a wait before resuming. The tplogger is a subscriber too, so it can be paused as well.</p>
@@ -2273,7 +2499,7 @@ q)t[`seqno]~asc t`seqno                   <span class="c">/ 1b: nothing lost, no
   <div class="lab" id="perf-mmap">
     <div class="notes">
       <h3><span class="n">P8</span>Log Format: Appended vs Memory-Mappable</h3>
-      <div class="where">Run in <span class="tag tany">new q</span></div>
+      <div class="where">Run in <span class="tag tany">new q</span><span class="tag tun">untested</span></div>
       <p>The blueprint's TP appends to its log with a file handle (<code>l enlist (`upd;t;x)</code>). <code>get</code> on such a file copies the whole day into the heap, and <code>-11!</code> can only replay from the start.</p>
       <p>A log written with <code>upsert</code> is an anymap (kdb+ 3.6+). <code>get</code> memory-maps it and it can be indexed, which is what makes P7's partial replay possible. Single upserts are slow; batched ones are faster than handle appends.</p>
     </div>
@@ -2329,7 +2555,7 @@ q)hdel each x,y,z;</pre></div>
   <div class="lab" id="perf-handshake">
     <div class="notes">
       <h3><span class="n">P9</span>Replacing the Sleep with a Deferred-Sync Handshake</h3>
-      <div class="where">Run in <span class="tag tany">fast stack</span></div>
+      <div class="where">Run in <span class="tag tany">fast stack</span><span class="tag tun">untested</span></div>
       <p>The fast RDB's <code>replay</code> polls the log every 10 s, up to 5 times. Instead, the RDB makes one sync call to the TP. The TP defers its reply with <code>-30!</code> and asks the logger to call back once everything up to the TP's current <code>.u.i</code> is on disk. When the logger does, the TP releases the RDB and its replay starts.</p>
       <p class="notice">There's no fixed wait and no guessing. The logger flushes before it acknowledges, so the RDB never replays a log that is still being written.</p>
       <p class="warn">This is an untested sketch. <code>-30!</code> needs kdb+ 3.6+. While the RDB is blocked in the sync call, live updates may already be arriving on the same handle, so rows can land ahead of the replayed ones; buffer or sort them if order matters. A logger that never answers blocks the RDB, so a production version needs a timeout.</p>
@@ -2343,7 +2569,8 @@ q).u.tp_handle"`.u.tplh set .z.w"           <span class="c">/ the TP now knows t
 q).tpl.waits:();
 q).tpl.notify:{[w;n] .tpl.waits,:enlist(w;n); .tpl.check[]}
 q).tpl.check:{if[not count .tpl.waits;:()]; if[not any b:.u.lc>=.tpl.waits[;1];:()]; flush[]; {neg[.u.tp_handle](`.u.logged;x 0;x 1)} each .tpl.waits where b; .tpl.waits::.tpl.waits where not b}
-q).tpl.upd0:upd; upd:{.tpl.upd0[x;y]; .tpl.check[]}</pre></div>
+q).tpl.upd0:upd; upd:{.tpl.upd0[x;y]; .tpl.check[]}
+q).tpl.ts0:.z.ts; .z.ts:{.tpl.ts0 x; .tpl.check[]}     <span class="c">/ a quiet feed still gets its acknowledgement</span></pre></div>
       <div class="code"><pre><span class="c">/ tick/r.q in fast/: replace the polling loop in replay with one call</span>
 replay:{
   (t;(i;dt)):x;
@@ -2359,18 +2586,17 @@ cd ~/Code/tplog-demo/fast &amp;&amp; q tick/r.q :5090 -p 5092</pre></div>
   <div class="lab" id="perf-bench">
     <div class="notes">
       <h3><span class="n">P10</span>Timing Publish Modes Yourself</h3>
-      <div class="where">Run in <span class="tag tany">shell</span></div>
+      <div class="where">Run in <span class="tag tany">shell</span><span class="tag tok">run</span></div>
       <p>Published figures come from other people&#x27;s hardware. This lab times three publish modes on yours, with a deliberately small tickerplant so that only the mode changes between runs:</p>
       <ul>
         <li><b>now</b> logs and publishes every message as it arrives. This is how the blueprint&#x27;s TPs run.</li>
         <li><b>timer</b> logs every message as it arrives, but publishes what has built up every 100 ms, like <code>tick.q</code> started with <code>-t 100</code>.</li>
         <li><b>buffer</b> holds everything in memory and logs and publishes it every 100 ms. It&#x27;s the fastest, but a crash loses up to 100 ms of data.</li>
       </ul>
-      <p>For each mode the publisher sends single-row messages as fast as it can, then 100-row messages as fast as it can, then single-row messages at a steady 10,000 a second. The subscriber counts rows and measures each message&#x27;s lag from the publisher&#x27;s timestamp. Every run adds a line to <code>bench.csv</code>: rows per second, median and 99th-percentile lag, and the size of the log.</p>
+      <p>For each mode the publisher sends single-row messages as fast as it can, then 100-row messages as fast as it can, then single-row messages at a steady 10,000 a second. The subscriber counts rows and measures every row&#x27;s lag from the publisher&#x27;s timestamp, so a row that waited in a 100 ms batch counts its whole wait. Every run adds a line to <code>bench.csv</code>: rows per second, median and 99th-percentile lag, and the size of the log.</p>
       <figure id="stp-fig-7"><div class="fig"><svg class="card" viewBox="0 0 460 164" role="img" aria-label="Three publish modes against the same stream of messages. now logs and publishes at every message. timer logs at every message and publishes every 100 ms. buffer logs and publishes only every 100 ms."><defs></defs><g font-family="Schibsted Grotesk,sans-serif"><text x="8" y="36" font-size="11" fill="currentColor" text-anchor="start" font-family="JetBrains Mono,monospace" font-weight="600">now</text><path d="M60 32H452" stroke="currentColor" stroke-opacity=".25"/><circle cx="64" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M64 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M64 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="90" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M90 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M90 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="116" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M116 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M116 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="142" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M142 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M142 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="168" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M168 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M168 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="194" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M194 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M194 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="220" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M220 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M220 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="246" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M246 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M246 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="272" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M272 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M272 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="298" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M298 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M298 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="324" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M324 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M324 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="350" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M350 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M350 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="376" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M376 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M376 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="402" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M402 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M402 36V44" stroke="var(--s0)" stroke-width="2"/><circle cx="428" cy="32" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M428 20V28" stroke="var(--sage)" stroke-width="2"/><path d="M428 36V44" stroke="var(--s0)" stroke-width="2"/><text x="8" y="78" font-size="11" fill="currentColor" text-anchor="start" font-family="JetBrains Mono,monospace" font-weight="600">timer</text><path d="M60 74H452" stroke="currentColor" stroke-opacity=".25"/><circle cx="64" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M64 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="90" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M90 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="116" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M116 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="142" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M142 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="168" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M168 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="194" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M194 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="220" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M220 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="246" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M246 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="272" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M272 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="298" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M298 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="324" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M324 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="350" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M350 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="376" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M376 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="402" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M402 62V70" stroke="var(--sage)" stroke-width="2"/><circle cx="428" cy="74" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M428 62V70" stroke="var(--sage)" stroke-width="2"/><path d="M160 78V90" stroke="var(--s0)" stroke-width="3.5"/><path d="M290 78V90" stroke="var(--s0)" stroke-width="3.5"/><path d="M420 78V90" stroke="var(--s0)" stroke-width="3.5"/><text x="8" y="120" font-size="11" fill="currentColor" text-anchor="start" font-family="JetBrains Mono,monospace" font-weight="600">buffer</text><path d="M60 116H452" stroke="currentColor" stroke-opacity=".25"/><circle cx="64" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="90" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="116" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="142" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="168" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="194" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="220" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="246" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="272" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="298" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="324" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="350" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="376" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="402" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><circle cx="428" cy="116" r="2.4" fill="currentColor" fill-opacity=".55"/><path d="M160 100V112" stroke="var(--sage)" stroke-width="3.5"/><path d="M160 120V132" stroke="var(--s0)" stroke-width="3.5"/><path d="M290 100V112" stroke="var(--sage)" stroke-width="3.5"/><path d="M290 120V132" stroke="var(--s0)" stroke-width="3.5"/><path d="M420 100V112" stroke="var(--sage)" stroke-width="3.5"/><path d="M420 120V132" stroke="var(--s0)" stroke-width="3.5"/><path d="M20 152h14" stroke="var(--sage)" stroke-width="3"/><text x="40" y="156" font-size="10" fill="currentColor" text-anchor="start" >log write</text><path d="M120 152h14" stroke="var(--s0)" stroke-width="3"/><text x="140" y="156" font-size="10" fill="currentColor" text-anchor="start" >publish</text><circle cx="222" cy="152" r="2.6" fill="currentColor" fill-opacity=".55"/><text x="230" y="156" font-size="10" fill="currentColor" text-anchor="start" >message arrives</text><text x="452" y="156" font-size="10" fill="var(--muted)" text-anchor="end" >thick marks: every 100 ms</text></g></svg></div><figcaption>Fewer, larger writes and publishes mean more throughput and more latency.</figcaption></figure>
       <p class="notice">Expect the flat-out runs to show throughput, and the paced runs to show the latency each mode costs. Their lag numbers measure different things, so compare like with like.</p>
-      <p class="warn">The scripts haven&#x27;t been run yet. They use ports 5091 and 5092, so the sharded stack can keep running, though it will compete for CPU.</p>
-      <div class="benchres" id="bench-results"><b>Results.</b> Charts of the first run on a MacBook Pro will go here.</div>
+      <p class="warn">Results are machine-specific: compare modes on one machine, not against other people&#x27;s figures. The scripts use only ports 5091 and 5092, and <code>bench.sh</code> stops anything still listening there before each run, so the sharded stack can keep running, though it will compete for CPU.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c"># shell: the files are in the tickerplant.ai repo, under bench/</span>
@@ -2414,7 +2640,7 @@ if[role=`tp;
 if[role=`sub;
   tph:hopen `$"::",arg[`tp;"5091"];
   nmsg:0j; nrow:0j; first0:0Np; last0:0Np; lags:`long$();
-  upd:{[tb;x] if[null first0; first0::.z.p]; last0::.z.p; nmsg+::1; nrow+::count x; lags,::`long$.z.p-last x`time};
+  upd:{[tb;x] if[null first0; first0::first x`time]; last0::.z.p; nmsg+::1; nrow+::count x; lags,::`long$.z.p-x`time};   / every row's wait; the clock starts at the first row's send time
   pct:{[q] $[count lags; (asc lags) `long$floor (count[lags]-1)*q%100; 0N]};
   stats:{`msgs`rows`secs`p50`p99!(nmsg;nrow;1e-9*`long$last0-first0;pct 50;pct 99)};
   tph"sub[]";
@@ -2431,19 +2657,20 @@ if[role=`pub;
   $[pace=0;
     do[N; emit[]];
     [gap:`timespan$`long$1e9%pace; st:.z.p; i:0;
-     while[i&lt;N; if[.z.p&gt;=st+i*gap; emit[]; i+:1]]]];
+     while[i&lt;N; if[.z.p&gt;=st+i*gap; emit[]; neg[tph][]; i+:1]]]];   / flush each one, or they queue in this process
   tph"";                                       / every message has reached the TP
   system"sleep 0.5";                           / let a last 100 ms timer publish
   k:0; while[(k&lt;100) and (N*R)&gt;sbh"nrow"; system"sleep 0.1"; k+:1];
   s:sbh"stats[]";
   lb:tph"hcount lf";
+  tpmode:tph"mode";                            / the mode the TP really runs, not the one we asked for
   f:hsym`$arg[`out;"bench.csv"];
   if[not count key f; f 0: enlist "mode,rows,msgs,pace,got_msgs,got_rows,secs,rows_per_s,lag_p50_us,lag_p99_us,log_bytes"];
-  line:"," sv (string mode;string R;string N;string pace;string s`msgs;string s`rows;
+  line:"," sv (string tpmode;string R;string N;string pace;string s`msgs;string s`rows;
                 string s`secs;string `long$s[`rows]%s`secs;string s[`p50] div 1000;string s[`p99] div 1000;string lb);
   fh:hopen f; neg[fh] line; hclose fh;
   -1 line;
-  neg[tph]"exit 0"; neg[sbh]"exit 0";
+  @[tph;"exit 0";{}]; @[sbh;"exit 0";{}];      / sync, so the exit is sent before we quit
   exit 0];</pre></div>
       <div class="code"><pre>#!/usr/bin/env bash
 # bench.sh: every publish mode x message size, as fast as possible and then paced.
@@ -2452,17 +2679,25 @@ if[role=`pub;
 set -u
 cd "$(dirname "$0")"
 Q="${Q:-q}"
-rm -f bench.csv bench_*.log tp.out sub.out
+free() {  # stop anything still listening on the two bench ports
+  pids=$(lsof -t -i :5091 -i :5092 2&gt;/dev/null)
+  if [ -n "$pids" ]; then kill $pids; sleep 1; fi
+}
 
 run() {  # mode rows msgs pace
+  free
   "$Q" bench.q -role tp -mode "$1" -p 5091 &lt;/dev/null &gt;tp.out 2&gt;&amp;1 &amp;
   sleep 1
   "$Q" bench.q -role sub -tp 5091 -p 5092 &lt;/dev/null &gt;sub.out 2&gt;&amp;1 &amp;
   sleep 1
   "$Q" bench.q -role pub -tp 5091 -sub 5092 -mode "$1" -rows "$2" -msgs "$3" -pace "$4" -out bench.csv &lt;/dev/null
   sleep 1
+  free
   rm -f bench_*.log
 }
+
+free
+rm -f bench.csv bench_*.log tp.out sub.out
 
 for mode in now timer buffer; do
   run "$mode"   1 200000     0    # single-row messages, flat out
@@ -2472,6 +2707,18 @@ done
 
 column -s, -t bench.csv</pre></div>
     </div>
+      <div class="benchres span" id="bench-results">
+        <p><b>Results</b>, one run on a MacBook Pro with KDB-X Community Edition. Three things stand out:</p>
+        <ul>
+          <li><b>Batching at the feed beats batching in the TP.</b> With single-row messages, the TP&#x27;s mode decides throughput: about 107K rows/s for <code>now</code>, 188K for <code>timer</code> and 420K for <code>buffer</code>. With 100-row messages every mode lands at 6.5–8.9M rows/s.</li>
+          <li><b>Latency is the price.</b> At a steady 10,000 messages a second, <code>now</code> delivers a row in about 31 µs (p99 106 µs). Both timer modes hold rows for up to 100 ms, so their median is about 50 ms and their p99 about 99 ms: three orders of magnitude more.</li>
+          <li><b><code>buffer</code> writes about 3.4× less log</b> for single rows, because each 100 ms becomes one log entry, at the cost of losing up to 100 ms of data on a crash.</li>
+        </ul>
+        <div class="blegend"><span><i style="background:var(--bm-now)"></i><code>now</code> log and publish every message</span><span><i style="background:var(--bm-timer)"></i><code>timer</code> log every message, publish every 100 ms</span><span><i style="background:var(--bm-buffer)"></i><code>buffer</code> log and publish every 100 ms</span></div>
+        <div class="bcharts"><svg class="bchart" viewBox="0 0 440 210" role="img" aria-label="Single-row messages, flat out: now 107K; timer 188K; buffer 420K"><text x="0" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="13" font-weight="600" fill="var(--fg)">Single-row messages, flat out</text><text x="440" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="11" fill="var(--muted)" text-anchor="end">rows per second</text><path d="M64 176.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="180.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">0K</text><path d="M64 144.4H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="148.4" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">100K</text><path d="M64 112.9H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="116.9" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">200K</text><path d="M64 81.3H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="85.3" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">300K</text><path d="M64 49.8H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="53.8" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">400K</text><g class="bm"><title>now: 107,006 rows/s, 200,000 one-row messages</title><rect x="86.0" y="34" width="76" height="142" fill="transparent"/><path d="M92.0 176V146.2Q92.0 142.2 96.0 142.2H152.0Q156.0 142.2 156.0 146.2V176Z" fill="var(--bm-now)"/><text x="124.0" y="135.2" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">107K</text></g><text x="124.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">now</text><g class="bm"><title>timer: 187,645 rows/s, 200,000 one-row messages</title><rect x="206.0" y="34" width="76" height="142" fill="transparent"/><path d="M212.0 176V120.8Q212.0 116.8 216.0 116.8H272.0Q276.0 116.8 276.0 120.8V176Z" fill="var(--bm-timer)"/><text x="244.0" y="109.8" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">188K</text></g><text x="244.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">timer</text><g class="bm"><title>buffer: 419,513 rows/s, 200,000 one-row messages</title><rect x="326.0" y="34" width="76" height="142" fill="transparent"/><path d="M332.0 176V47.6Q332.0 43.6 336.0 43.6H392.0Q396.0 43.6 396.0 47.6V176Z" fill="var(--bm-buffer)"/><text x="364.0" y="36.6" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">420K</text></g><text x="364.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">buffer</text><path d="M64 176H424" stroke="var(--muted)" stroke-width="1"/></svg><svg class="bchart" viewBox="0 0 440 210" role="img" aria-label="100-row messages, flat out: now 6.5M; timer 6.8M; buffer 8.9M"><text x="0" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="13" font-weight="600" fill="var(--fg)">100-row messages, flat out</text><text x="440" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="11" fill="var(--muted)" text-anchor="end">rows per second</text><path d="M64 176.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="180.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">0K</text><path d="M64 147.6H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="151.6" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">2.0M</text><path d="M64 119.2H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="123.2" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">4.0M</text><path d="M64 90.8H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="94.8" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">6.0M</text><path d="M64 62.4H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="66.4" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">8.0M</text><path d="M64 34.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="38.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">10.0M</text><g class="bm"><title>now: 6,525,882 rows/s, 20,000 messages of 100 rows</title><rect x="86.0" y="34" width="76" height="142" fill="transparent"/><path d="M92.0 176V87.3Q92.0 83.3 96.0 83.3H152.0Q156.0 83.3 156.0 87.3V176Z" fill="var(--bm-now)"/><text x="124.0" y="76.3" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">6.5M</text></g><text x="124.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">now</text><g class="bm"><title>timer: 6,815,936 rows/s, 20,000 messages of 100 rows</title><rect x="206.0" y="34" width="76" height="142" fill="transparent"/><path d="M212.0 176V83.2Q212.0 79.2 216.0 79.2H272.0Q276.0 79.2 276.0 83.2V176Z" fill="var(--bm-timer)"/><text x="244.0" y="72.2" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">6.8M</text></g><text x="244.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">timer</text><g class="bm"><title>buffer: 8,914,881 rows/s, 20,000 messages of 100 rows</title><rect x="326.0" y="34" width="76" height="142" fill="transparent"/><path d="M332.0 176V53.4Q332.0 49.4 336.0 49.4H392.0Q396.0 49.4 396.0 53.4V176Z" fill="var(--bm-buffer)"/><text x="364.0" y="42.4" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">8.9M</text></g><text x="364.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">buffer</text><path d="M64 176H424" stroke="var(--muted)" stroke-width="1"/></svg><svg class="bchart" viewBox="0 0 440 210" role="img" aria-label="Lag per row at 10,000 messages a second: now 31 µs; timer 50 ms; buffer 50 ms"><text x="0" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="13" font-weight="600" fill="var(--fg)">Lag per row at 10,000 messages a second</text><text x="440" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="11" fill="var(--muted)" text-anchor="end">median bar, p99 line · log scale</text><path d="M64 176.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="180.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">10µs</text><path d="M64 147.6H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="151.6" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">100µs</text><path d="M64 119.2H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="123.2" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">1ms</text><path d="M64 90.8H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="94.8" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">10ms</text><path d="M64 62.4H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="66.4" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">100ms</text><path d="M64 34.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="38.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">1s</text><g class="bm"><title>now: median 31 µs, p99 106 µs</title><rect x="86.0" y="34" width="76" height="142" fill="transparent"/><path d="M92.0 176V166.0Q92.0 162.0 96.0 162.0H152.0Q156.0 162.0 156.0 166.0V176Z" fill="var(--bm-now)"/><path d="M88.0 146.9H160.0" stroke="var(--fg)" stroke-width="2"/><text x="164.0" y="150.9" font-family="JetBrains Mono,monospace" font-size="9.5" fill="var(--muted)">p99</text><text x="124.0" y="138.9" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">31 µs</text></g><text x="124.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">now</text><g class="bm"><title>timer: median 50 ms, p99 99 ms</title><rect x="206.0" y="34" width="76" height="142" fill="transparent"/><path d="M212.0 176V75.0Q212.0 71.0 216.0 71.0H272.0Q276.0 71.0 276.0 75.0V176Z" fill="var(--bm-timer)"/><path d="M208.0 62.5H280.0" stroke="var(--fg)" stroke-width="2"/><text x="284.0" y="66.5" font-family="JetBrains Mono,monospace" font-size="9.5" fill="var(--muted)">p99</text><text x="244.0" y="54.5" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">50 ms</text></g><text x="244.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">timer</text><g class="bm"><title>buffer: median 50 ms, p99 99 ms</title><rect x="326.0" y="34" width="76" height="142" fill="transparent"/><path d="M332.0 176V74.9Q332.0 70.9 336.0 70.9H392.0Q396.0 70.9 396.0 74.9V176Z" fill="var(--bm-buffer)"/><path d="M328.0 62.5H400.0" stroke="var(--fg)" stroke-width="2"/><text x="404.0" y="66.5" font-family="JetBrains Mono,monospace" font-size="9.5" fill="var(--muted)">p99</text><text x="364.0" y="54.5" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">50 ms</text></g><text x="364.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">buffer</text><path d="M64 176H424" stroke="var(--muted)" stroke-width="1"/></svg><svg class="bchart" viewBox="0 0 440 210" role="img" aria-label="Log size for 200,000 single rows: now 19.2 MB; timer 19.2 MB; buffer 5.6 MB"><text x="0" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="13" font-weight="600" fill="var(--fg)">Log size for 200,000 single rows</text><text x="440" y="16" font-family="Schibsted Grotesk,sans-serif" font-size="11" fill="var(--muted)" text-anchor="end">megabytes</text><path d="M64 176.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="180.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">0</text><path d="M64 147.6H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="151.6" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">5</text><path d="M64 119.2H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="123.2" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">10</text><path d="M64 90.8H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="94.8" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">15</text><path d="M64 62.4H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="66.4" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">20</text><path d="M64 34.0H424" stroke="var(--line)" stroke-width="1"/><text x="56" y="38.0" font-family="JetBrains Mono,monospace" font-size="10" fill="var(--muted)" text-anchor="end">25</text><g class="bm"><title>now: 19.2 MB on disk</title><rect x="86.0" y="34" width="76" height="142" fill="transparent"/><path d="M92.0 176V70.9Q92.0 66.9 96.0 66.9H152.0Q156.0 66.9 156.0 70.9V176Z" fill="var(--bm-now)"/><text x="124.0" y="59.9" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">19.2 MB</text></g><text x="124.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">now</text><g class="bm"><title>timer: 19.2 MB on disk</title><rect x="206.0" y="34" width="76" height="142" fill="transparent"/><path d="M212.0 176V70.9Q212.0 66.9 216.0 66.9H272.0Q276.0 66.9 276.0 70.9V176Z" fill="var(--bm-timer)"/><text x="244.0" y="59.9" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">19.2 MB</text></g><text x="244.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">timer</text><g class="bm"><title>buffer: 5.6 MB on disk</title><rect x="326.0" y="34" width="76" height="142" fill="transparent"/><path d="M332.0 176V148.2Q332.0 144.2 336.0 144.2H392.0Q396.0 144.2 396.0 148.2V176Z" fill="var(--bm-buffer)"/><text x="364.0" y="137.2" font-family="Schibsted Grotesk,sans-serif" font-size="11.5" fill="var(--fg)" text-anchor="middle">5.6 MB</text></g><text x="364.0" y="194" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--fg)" text-anchor="middle">buffer</text><path d="M64 176H424" stroke="var(--muted)" stroke-width="1"/></svg></div>
+        <p class="bnote">Flat-out lag isn&#x27;t charted: when the publisher sends as fast as it can, rows queue behind each other and lag measures the queue, not the mode. Hover a bar for its exact value.</p>
+        <details><summary>Show the numbers</summary><div class="tbl beyond"><table><thead><tr><th>mode</th><th>rows/msg</th><th>messages</th><th>pace/s</th><th>arrived</th><th>secs</th><th>rows/s</th><th>lag p50 µs</th><th>lag p99 µs</th><th>log bytes</th></tr></thead><tbody><tr><td>now</td><td>1</td><td>200,000</td><td>flat out</td><td>200,000</td><td>1.87</td><td>107,006</td><td>908,113</td><td>1,697,786</td><td>19,200,008</td></tr><tr><td>now</td><td>100</td><td>20,000</td><td>flat out</td><td>20,000</td><td>0.31</td><td>6,525,882</td><td>146,696</td><td>257,161</td><td>57,080,008</td></tr><tr><td>now</td><td>1</td><td>50,000</td><td>10,000</td><td>50,000</td><td>5.00</td><td>10,000</td><td>31</td><td>106</td><td>4,800,008</td></tr><tr><td>timer</td><td>1</td><td>200,000</td><td>flat out</td><td>9</td><td>1.07</td><td>187,645</td><td>555,457</td><td>900,968</td><td>19,200,008</td></tr><tr><td>timer</td><td>100</td><td>20,000</td><td>flat out</td><td>3</td><td>0.29</td><td>6,815,936</td><td>186,273</td><td>251,818</td><td>57,080,008</td></tr><tr><td>timer</td><td>1</td><td>50,000</td><td>10,000</td><td>51</td><td>5.07</td><td>9,858</td><td>49,978</td><td>99,059</td><td>4,800,008</td></tr><tr><td>buffer</td><td>1</td><td>200,000</td><td>flat out</td><td>4</td><td>0.48</td><td>419,513</td><td>271,104</td><td>351,313</td><td>5,600,280</td></tr><tr><td>buffer</td><td>100</td><td>20,000</td><td>flat out</td><td>2</td><td>0.22</td><td>8,914,881</td><td>191,850</td><td>213,361</td><td>55,720,144</td></tr><tr><td>buffer</td><td>1</td><td>50,000</td><td>10,000</td><td>51</td><td>5.06</td><td>9,882</td><td>50,117</td><td>99,120</td><td>1,403,476</td></tr></tbody></table></div></details>
+      </div>
   </div>
 
   <div class="step" id="perf-results">
@@ -2642,7 +2889,7 @@ q)h"select n:count i by src from trade where date=last date, sym=`AAPL"   <span 
   </div>
 
   <div class="step" id="ref-stp-ideas">
-    <h3>Ideas from Segmented Tickerplants, Built for This Blueprint</h3>
+    <h3>Ideas from Segmented Tickerplants, Built for This Blueprint <span class="tag tun">untested</span></h3>
     <p class="lead">TorQ&#x27;s STP documentation describes several things plain <code>tick.q</code> doesn&#x27;t do. The ideas are simple, so each one below gets a short explanation and our own implementation for this blueprint&#x27;s <code>tick.q</code>, WDB and IDB. The code wraps functions in a running process the same way the variants do, and like them it hasn&#x27;t been run. Idea 7, timing publish modes, is a lab of its own: <a href="#perf-bench">P10</a>.</p>
     <div class="ideas">
     <div class="idea" id="stp-idea-1">
@@ -2654,7 +2901,7 @@ q)h"select n:count i by src from trade where date=last date, sym=`AAPL"   <span 
 .cat.blank:{`file`opened`msgs`rows!(.u.L;.z.p;0j;(`symbol$())!`long$())};
 .cat.now:.cat.blank[];
 .cat.u0:.u.upd;
-.u.upd:{[t;x] .cat.now[`msgs]+:1; .cat.now[`rows;t]+:$[0&gt;type first x;1;count first x]; .cat.u0[t;x]};
+.u.upd:{[t;x] .cat.now[`msgs]+:1; .cat.now[`rows;t]+:$[98=type x;count x;0&gt;type first x;1;count first x]; .cat.u0[t;x]};
 .cat.path:{` sv (first ` vs .u.L),`logcatalogue};
 .cat.save:{[shut]
   old:@[get;.cat.path[];{([file:`symbol$()] opened:`timestamp$(); closed:`timestamp$(); msgs:`long$(); tbls:(); nrows:())}];
@@ -2675,6 +2922,7 @@ q)select file, msgs from get `:data/segment0/logcatalogue where `trade in/: tbls
 .rowno.next:(`symbol$())!`long$();
 .rowno.u0:.u.upd;
 .u.upd:{[t;x]
+  if[98=type x; x:value flip x];               / a table becomes column lists
   k:$[0&gt;type first x;1;count first x]; s:(0^.rowno.next t)+til k; .rowno.next[t]:last[s]+1;
   .rowno.u0[t;x,enlist $[0&gt;type first x;first s;s]]};
 .rowno.e0:.u.endofday; .u.endofday:{.rowno.next:(`symbol$())!`long$(); .rowno.e0[]};
@@ -2827,7 +3075,7 @@ q)select from trade where int=sym?`AAPL
           <tr><td><code>RDB_MAXMB</code></td><td>soft RDB cap in MB</td><td class="p">8000 / 3000</td><td class="p">3000</td></tr>
         </tbody></table></div>
       <p><b>Offered load</b> is roughly BBO × SPEEDUP rows/sec, so 5000 × 100 gives about 500K/s.</p>
-      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 8 GB at BBO=5000 and about 46 GB at 30000. <code>SPEEDUP</code> changes only the pace, not the size.</p>
+      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 8 GB at <code>BBO=5000</code> and about 46 GB at 30000 (decimal GB, quotes only; trades add about 5%). <code>SPEEDUP</code> changes only the pace, not the size.</p>
       <p>The repo's dashboard demo load is <code>BBO=30000 TRADES=1500 SPEEDUP=100</code>, about 3.1M rows/s. It's a short stress burst: watch for a minute or two, then stop.</p>
       <p>The Warp config and the 04b block pass <code>-bbo 5000 -trades 250 -speedup 100</code> directly on the FEED line. To change the load, edit those values there; the environment variables only affect <code>up-*.sh</code>.</p>
     </div>
@@ -2835,7 +3083,7 @@ q)select from trade where int=sym?`AAPL
     <div class="step" id="ref-community-edition-limits"><h3>Community Edition Limits</h3>
       <p>KDB-X Community Edition caps each process's workspace at <b>16 GB</b>, no matter how much RAM the machine has. In practice:</p>
       <ol class="seq">
-        <li>Keep a full-day run at roughly BBO ≤ 8000. Above that, the IDB reaches 16 GB before end of day.</li>
+        <li>Aim for BBO ≤ 8,000 to leave headroom. The rough payload at end of day is (quotes + trades) × 23,400 event-seconds × 66 bytes. At BBO = 8,000, with trades at about 5% of quotes, that&#x27;s about 13 GB (decimal); it reaches 16 GB near BBO = 10,000. Real workspace use also depends on the full schema and q&#x27;s allocator, so measure your own run with <a href="#perf-collector">P1</a>.</li>
         <li><b>Optional, and not used by this runbook</b>, which streams synthetic data from <code>feeds/datagen_feed.q</code> (<code>SOURCE=synthetic</code>, the default). The repo can also replay real NYSE TAQ sample files instead. <code>./download.sh</code> fetches them from NYSE and parses them with the <code>kx.taq</code> module (KxSystems/taq). For the A and N splits that works on Community Edition: <code>./download.sh</code> downloads about 5 GB and builds about 250M rows in 30–60 minutes. Run it with <code>SOURCE=taq ./up-sharded.sh</code>.</li>
         <li><code>./download.sh --full</code> (A–Z) needs a commercial licence. Applying <code>p#sym</code> to the 18.5 GB sym column is more than 16 GB.</li>
       </ol>

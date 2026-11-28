@@ -1,2 +1,4 @@
 .DS_Store
 Claude outputs/
+bench/*.out
+bench/bench_*.log

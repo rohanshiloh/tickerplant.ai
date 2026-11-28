@@ -35,7 +35,7 @@ if[role=`tp;
 if[role=`sub;
   tph:hopen `$"::",arg[`tp;"5091"];
   nmsg:0j; nrow:0j; first0:0Np; last0:0Np; lags:`long$();
-  upd:{[tb;x] if[null first0; first0::.z.p]; last0::.z.p; nmsg+::1; nrow+::count x; lags,::`long$.z.p-last x`time};
+  upd:{[tb;x] if[null first0; first0::first x`time]; last0::.z.p; nmsg+::1; nrow+::count x; lags,::`long$.z.p-x`time};   / every row's wait; the clock starts at the first row's send time
   pct:{[q] $[count lags; (asc lags) `long$floor (count[lags]-1)*q%100; 0N]};
   stats:{`msgs`rows`secs`p50`p99!(nmsg;nrow;1e-9*`long$last0-first0;pct 50;pct 99)};
   tph"sub[]";
@@ -52,17 +52,18 @@ if[role=`pub;
   $[pace=0;
     do[N; emit[]];
     [gap:`timespan$`long$1e9%pace; st:.z.p; i:0;
-     while[i<N; if[.z.p>=st+i*gap; emit[]; i+:1]]]];
+     while[i<N; if[.z.p>=st+i*gap; emit[]; neg[tph][]; i+:1]]]];   / flush each one, or they queue in this process
   tph"";                                       / every message has reached the TP
   system"sleep 0.5";                           / let a last 100 ms timer publish
   k:0; while[(k<100) and (N*R)>sbh"nrow"; system"sleep 0.1"; k+:1];
   s:sbh"stats[]";
   lb:tph"hcount lf";
+  tpmode:tph"mode";                            / the mode the TP really runs, not the one we asked for
   f:hsym`$arg[`out;"bench.csv"];
   if[not count key f; f 0: enlist "mode,rows,msgs,pace,got_msgs,got_rows,secs,rows_per_s,lag_p50_us,lag_p99_us,log_bytes"];
-  line:"," sv (string mode;string R;string N;string pace;string s`msgs;string s`rows;
+  line:"," sv (string tpmode;string R;string N;string pace;string s`msgs;string s`rows;
                 string s`secs;string `long$s[`rows]%s`secs;string s[`p50] div 1000;string s[`p99] div 1000;string lb);
   fh:hopen f; neg[fh] line; hclose fh;
   -1 line;
-  neg[tph]"exit 0"; neg[sbh]"exit 0";
+  @[tph;"exit 0";{}]; @[sbh;"exit 0";{}];      / sync, so the exit is sent before we quit
   exit 0];
