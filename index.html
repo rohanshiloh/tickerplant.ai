@@ -192,6 +192,7 @@ footer .ok{color:var(--ok);font-weight:600}
 :root[data-theme="dark"]{--hk:#82aaff;--hz:#c4a7ff;--hq:#67d1e6;--hy:#f0a37a;--hs:#a9d38c;--hn:#f28fa6;--hx:#ff8a80}
 pre .hk{color:var(--hk);font-weight:600}pre .hz{color:var(--hz)}pre .hq{color:var(--hq)}pre .hy{color:var(--hy)}
 pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-weight:600}pre .qp{color:var(--muted)}
+.refs{margin:6px 0 18px;padding-left:1.4em;text-align:left}.refs li{margin:5px 0;line-height:1.55;text-align:left;hyphens:none}.refs .refauth{font-weight:600}.refs .refnote{color:var(--muted)}.refs a{color:var(--accent)}
 </style>
 
 <div class="sheet">
@@ -212,6 +213,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div><h4><a href="#patterns">Production Patterns</a></h4><ol><li><a href="#pat-split">Splitting Tickerplants</a></li><li><a href="#pat-writedown">Where the End-of-Day Write Happens</a></li><li><a href="#pat-compress">Compression</a></li><li><a href="#pat-tier">Tiered Storage with par.txt</a></li><li><a href="#pat-gateways">Gateways at Scale</a></li><li><a href="#pat-dr">Disaster Recovery</a></li><li><a href="#pat-access">Access Control</a></li><li><a href="#pat-discovery">Discovery</a></li><li><a href="#pat-monitor">Monitoring and Support</a></li></ol></div>
   <div><h4><a href="#perf">Throughput</a></h4><ol><li><a href="#perf-path"><span class="tn">P·</span>Where a Message Spends Its Time</a></li><li><a href="#perf-collector"><span class="tn">P1</span>A 30-Second Stats Collector</a></li><li><a href="#perf-setup"><span class="tn">P2</span>A Scratch Stack for Experiments</a></li><li><a href="#perf-batch"><span class="tn">P3</span>Rows per Message</a></li><li><a href="#perf-logging"><span class="tn">P4</span>The Cost of Logging, and a Decoupled Logger</a></li><li><a href="#perf-subs"><span class="tn">P5</span>Subscribers and Broadcast</a></li><li><a href="#perf-timer"><span class="tn">P6</span>Publish on a Timer</a></li><li><a href="#perf-slowsubs"><span class="tn">P·</span>Slow Subscribers: Causes and Fixes</a></li><li><a href="#perf-slow"><span class="tn">P7</span>Pausing and Resuming a Slow Consumer</a></li><li><a href="#perf-mmap"><span class="tn">P8</span>Log Format: Appended vs Memory-Mappable</a></li><li><a href="#perf-debate"><span class="tn">P·</span>The Debate: Is Logging the TP's Job?</a></li><li><a href="#perf-handshake"><span class="tn">P9</span>Replacing the Sleep with a Deferred-Sync Handshake</a></li><li><a href="#perf-results"><span class="tn">P·</span>Published Results to Compare Against</a></li><li><a href="#perf-apply"><span class="tn">P·</span>Applying It to the Blueprint</a></li></ol></div>
   <div><h4><a href="#reference">Context, Comparisons &amp; Practicalities</a></h4><ol><li><a href="#ref-by-source">Sharding by Data Source Instead of Symbol</a></li><li><a href="#ref-beyond-the-blueprint-a-fuller-tick-stack">Beyond the Blueprint: A Fuller Tick Stack</a></li><li><a href="#ref-torq-s-segmented-tickerplant-a-different">TorQ&#x27;s Segmented Tickerplant: A Different &quot;Segmented&quot;</a></li><li><a href="#ref-where-the-blueprint-comes-from">Where the Blueprint Comes From</a></li><li><a href="#ref-three-ways-to-write-down-intraday">Three Ways to Write Down Intraday</a></li><li><a href="#ref-tuning-the-load">Tuning the Load</a></li><li><a href="#ref-community-edition-limits">Community Edition Limits</a></li><li><a href="#ref-disk-usage">Disk Usage</a></li><li><a href="#ref-how-lag-and-throughput-are-measured">How Lag and Throughput Are Measured</a></li><li><a href="#ref-running-on-kdb-4-1">Running on kdb+ 4.1</a></li></ol></div>
+  <div><h4><a href="#references">References</a></h4><ol><li><a href="#refs-blueprint">The Blueprint and KX</a></li><li><a href="#refs-papers">Whitepapers and Workshops</a></li><li><a href="#refs-practice">Practitioners</a></li><li><a href="#refs-tools">Tools</a></li></ol></div>
 </nav>
 
 <!-- ───────────── OVERVIEW ───────────── -->
@@ -2659,6 +2661,40 @@ cp log.q.kdbx log.q                                  # restore for KDB-X</pre></
     </div>
   </div>
   </div>
+</section>
+
+<section class="part" id="references">
+  <h2>References</h2>
+  <h3 id="refs-blueprint">The Blueprint and KX</h3>
+  <ol class="refs">
+      <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/blueprints-scalable-ingestion">blueprints-scalable-ingestion</a>. <span class="refnote">The repo this runbook runs: sharded TPs, WDB, IDB, segmented HDB, shard-aware gateway.</span></li>
+      <li><span class="refauth">Nicholas Sansone, KX</span>, <a href="https://kx.com/blog/tick-x-vs-the-scalable-ingestion-blueprint-scale-kdb-tick-ingestion/">Tick-X vs. the Scalable Ingestion Blueprint: Two Ways to Scale kdb+ Tick Ingestion (July 2026)</a>. <span class="refnote">The blueprint&#x27;s design, the Tick-X watermark W, and the tier hand-off.</span></li>
+      <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/kdb-tick">kdb-tick</a>. <span class="refnote"><code>tick.q</code>, <code>u.q</code> and <code>r.q</code>, vendored unchanged in the blueprint.</span></li>
+      <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/kdb/blob/master/tick/chainedtick.q">chainedtick.q</a>. <span class="refnote">The chained tickerplant in Lab K.</span></li>
+      <li><span class="refauth">KX Knowledge Base</span>, <a href="https://code.kx.com/q/kb/kdb-tick/">kdb+tick alternative architecture</a>. <span class="refnote">WDBs and intraday writedown in the KX reference architecture.</span></li>
+      <li><span class="refauth">KX</span>, <a href="https://code.kx.com/insights/1.20/microservices/rt/index.html">Reliable Transport (RT)</a>. <span class="refnote">Position-based resume, the model for F+.</span></li>
+  </ol>
+  <h3 id="refs-papers">Whitepapers and Workshops</h3>
+  <ol class="refs">
+      <li><span class="refauth">Ian Kilpatrick, KX whitepaper</span>, <a href="https://code.kx.com/q/wp/tick-profiling/">kdb+tick profiling for throughput optimization</a>. <span class="refnote">The per-stage latencies and batching results in the throughput section.</span></li>
+      <li><span class="refauth">Colm McCarthy, KX whitepaper</span>, <a href="https://code.kx.com/q/wp/intraday-writedown/">Intraday Writedown Solutions</a>. <span class="refnote">w.q, disksort and the partitioned writedown.</span></li>
+      <li><span class="refauth">Jonny Press and Jamie Grant, AquaQ</span>, <i>kdb+ Architecture Workshop</i>. <span class="refnote">The five rules, write-down options, and the production patterns.</span></li>
+  </ol>
+  <h3 id="refs-practice">Practitioners</h3>
+  <ol class="refs">
+      <li><span class="refauth">Alvi Kabir</span>, <a href="https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-1-c3f4d0a38b72">q Tips: Optimizing Your Real-Time, Part 1</a>. <span class="refnote">Decoupling logging from the TP.</span></li>
+      <li><span class="refauth">Alvi Kabir</span>, <a href="https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-2-6636dbcf3a07">q Tips: Optimizing Your Real-Time, Part 2</a>. <span class="refnote">Broadcast publish with <code>-25!</code>.</span></li>
+      <li><span class="refauth">Alvi Kabir</span>, <a href="https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-3-2cc37b77eea4">q Tips: Optimizing Your Real-Time, Part 3</a>. <span class="refnote">Memory-mappable, batched logs.</span></li>
+      <li><span class="refauth">Alvi Kabir</span>, <a href="https://medium.com/@alvi.kabir919/q-tips-optimizing-your-real-time-part-4-63c9004415df">q Tips: Optimizing Your Real-Time, Part 4</a>. <span class="refnote">The tplogger and slow-subscriber pause and resume, run as the fast stack.</span></li>
+      <li><span class="refauth">Mindfruit</span>, <a href="https://www.mindfruit.co.uk/posts/2025/10/shared-memory-tickerplant-log-files/">Shared Memory Tickerplant Log Files</a>. <span class="refnote">A log that says how far it&#x27;s safe to read.</span></li>
+      <li><span class="refauth">Data Intellect</span>, <a href="https://github.com/DataIntellectTech/TorQ">TorQ</a>. <span class="refnote">The segmented tickerplant (STP), WDB sort workers and permissioning.</span></li>
+      <li><span class="refauth">Chronicle Software</span>, <a href="https://github.com/OpenHFT/Chronicle-Queue">Chronicle Queue</a>. <span class="refnote">Named tailers that persist their read index.</span></li>
+      <li><span class="refauth">CosmicLearn</span>, <a href="https://cosmiclearn.com/kdb/segmented-dbs.php">Segmented Databases</a>. <span class="refnote"><code>par.txt</code>, tiering and secondary threads.</span></li>
+  </ol>
+  <h3 id="refs-tools">Tools</h3>
+  <ol class="refs">
+      <li><span class="refauth">Warp</span>, <a href="https://www.warp.dev">Warp terminal</a>. <span class="refnote">Launch configurations open one tab per process.</span></li>
+  </ol>
 </section>
 
 </div>
