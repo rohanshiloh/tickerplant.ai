@@ -437,8 +437,9 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div id="sync" class="shard-note" style="background:var(--code-bg);--bar:var(--sig-strong)">
     <div class="note-title">Keeping the RDB and IDB in Sync</div>
     <p>Ideally every row is visible in exactly one tier as it moves from the RDB to the IDB. That holds in steady state; the <a href="#tier-states">four tier states</a> show when it doesn&#x27;t. Two designs handle the hand-off differently. In Tick-X, the <b>main RDB</b> is the writer that flushes slices to the IDB, while a separate <b>chained RDB</b> serves real-time queries, which is why the diagram below has two RDBs and no IDB.</p>
-    <p><b>Tick-X: the flushed watermark W.</b> Every row with time &lt; W is already persisted to the IDB. On each flush, the main RDB writes W to a file and asks the tickerplant to broadcast it, using <code>broadcastWatermark:{[w] if[count shedSubs; (neg shedSubs)@\:(`.rdb.shedTo;w)]}</code>. The chained RDB then sheds everything below W and keeps only the unflushed tail.</p>
+    <p><b>Tick-X: the flushed watermark W.</b> Every row with time &lt; W has already been written to the IDB&#x27;s directory on disk. On each flush, the main RDB writes W to a file and asks the tickerplant to broadcast it, using <code>broadcastWatermark:{[w] if[count shedSubs; (neg shedSubs)@\:(`.rdb.shedTo;w)]}</code>. The chained RDB then sheds everything below W and keeps only the unflushed tail.</p>
     <p>The broadcast goes through the TP, not a direct connection, because the chained RDB receives its data from the TP on one ordered connection. By the time <code>.rdb.shedTo[W]</code> arrives, every row it covers has already arrived too. A side channel could overtake a row still in flight, and that row would land after the shed and never be cleaned up.</p>
+    <p>That ordering protects the RDB side only. The IDB is told to reload by a separate fire-and-forget message from the main RDB, so until it has loaded the new slice, rows just below W can be in neither tier. If the IDB is down when the signal goes out, it keeps its stale view until the next signal or a restart. A housekeeping timer in the chained RDB also re-reads the watermark file, in case a broadcast was missed.</p>
     <figure>
       <div class="fig">
 <svg viewBox="0 0 960 400" role="img" aria-label="Two sequence diagrams. Left: the main RDB sends the shed directly to the chained RDB, the shed overtakes row r1 still in flight from the TP, and r1 arrives after the shed so it is never dropped. Right: the shed goes through the TP on the same ordered connection as the data, so it arrives after r1 and drops it.">
@@ -453,7 +454,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <text x="18" y="27" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Direct Signal: A Race</text>
     <g text-anchor="middle" font-weight="600">
       <rect x="22" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="70" y="63" fill="currentColor">TP</text>
-      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor" font-size="11.5">main RDB <tspan font-weight="400" fill="var(--muted)">→ IDB</tspan></text>
+      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="57" fill="currentColor" font-size="11.5">main RDB</text><text x="230" y="69" fill="var(--muted)" font-size="9.5" font-weight="400">flush writer</text>
       <rect x="342" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="390" y="63" fill="currentColor">chained RDB</text>
     </g>
     <g stroke="currentColor" stroke-opacity=".28" stroke-dasharray="3 4"><line x1="70" y1="74" x2="70" y2="378"/><line x1="230" y1="74" x2="230" y2="378"/><line x1="390" y1="74" x2="390" y2="378"/></g>
@@ -482,7 +483,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
     <text x="18" y="27" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Through the TP: Ordered</text>
     <g text-anchor="middle" font-weight="600">
       <rect x="22" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="70" y="63" fill="currentColor">TP</text>
-      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="63" fill="currentColor" font-size="11.5">main RDB <tspan font-weight="400" fill="var(--muted)">→ IDB</tspan></text>
+      <rect x="182" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="230" y="57" fill="currentColor" font-size="11.5">main RDB</text><text x="230" y="69" fill="var(--muted)" font-size="9.5" font-weight="400">flush writer</text>
       <rect x="342" y="44" width="96" height="30" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="390" y="63" fill="currentColor">chained RDB</text>
     </g>
     <g stroke="currentColor" stroke-opacity=".28" stroke-dasharray="3 4"><line x1="70" y1="74" x2="70" y2="378"/><line x1="230" y1="74" x2="230" y2="378"/><line x1="390" y1="74" x2="390" y2="378"/></g>
@@ -510,16 +511,16 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   </g>
 </svg>
       </div>
-      <figcaption>Row r1 has time &lt; W. The TP has already published it, and the main RDB has flushed it. On the left, the shed is sent directly and overtakes r1, so r1 arrives afterwards and is never cleaned up. On the right, the TP forwards the shed on the same connection as the data, so it can only arrive after r1.</figcaption>
+      <figcaption>Row r1 has time &lt; W. The TP has already published it, and the main RDB has flushed it. On the left, the shed is sent directly and overtakes r1, so r1 arrives afterwards and is never cleaned up. On the right, the TP forwards the shed on the same connection as the data, so it can only arrive after r1. The figure shows only how the shed is ordered against the data; the IDB reload is a separate message and isn&#x27;t drawn.</figcaption>
     </figure>
     <p>W also acts as a <b>flush floor</b>. After a restart the RDB replays the whole day from the TP log, but it drops everything below W before each flush. Rows already on disk are therefore never written again, which makes restarts idempotent. The blueprint's WDB has no such floor, which is why Lab F warns against restarting it mid-day. Variant <a href="#lab-fplus">F+</a> adds one, together with a log position.</p>
-    <p><b>Blueprint: a handshake.</b> No watermark, and the TPs carry no control messages, which keeps ordering simple across two of them. The WDB signals the IDB and the RDB directly. In the version the KX article describes, the RDB purge goes out only after the IDB confirms its reload. The checkout this runbook was written against (commit <code>0f3248c</code>, 12 August 2026) sends both signals async with the purge first, which leaves a brief gap; Lab G measures it and patches in the confirmed version.</p>
-    <p><b>Event-time cutoff.</b> The WDB computes <code>cutoff</code> from the newest event time in memory minus 5 minutes, not from <code>.z.p</code>. For a live feed the two are nearly the same. During a 100× replay they're far apart, and only the data's clock makes sense.</p>
+    <p><b>Blueprint: a handshake.</b> No watermark, and the TPs carry no control messages. With two TPs, that means no control message has to be ordered across both of them. The WDB signals the IDB and the RDB directly. In the version the KX article describes, the RDB purge goes out only after the IDB confirms its reload. The checkout this runbook was written against (commit <code>0f3248c</code>, 12 August 2026) sends both signals async with the purge first. Its own code comment says a flushed slice is briefly missing from both the RDB and the IDB until the reload finishes; Lab G measures that gap and patches in the confirmed version.</p>
+    <p><b>Event-time cutoff.</b> The WDB computes <code>cutoff</code> from the newest event time in memory minus 5 minutes, not from <code>.z.p</code>. For a live feed the two are nearly the same. During a 100× replay they're far apart, and only the data's clock makes sense. Tick-X&#x27;s main RDB uses the wall clock instead: its cutoff is <code>.z.p</code> minus the flush interval.</p>
   </div>
 
   <div id="roles" class="roles">
     <div class="role"><span class="tag tany">FEED</span><p>Synthetic TAQ bbo and trade generator. It routes each row by the first letter of its symbol and fires end of day on both TPs at the close of each simulated session. <span>One process, no port.</span></p></div>
-    <div class="role"><span class="tag t0">TP</span><p>Appends every update to its log file <code>sym&lt;date&gt;</code>, then publishes it to subscribers. It holds no data. <span>One per shard.</span></p></div>
+    <div class="role"><span class="tag t0">TP</span><p>Publishes every update to subscribers, then appends it to its log file <code>sym&lt;date&gt;</code>. It holds no data. <span>One per shard.</span></p></div>
     <div class="role"><span class="tag t0">RDB</span><p>First subscriber. It keeps only the last few event-minutes in memory and serves real-time queries. It never touches disk, and its end of day only clears tables.</p></div>
     <div class="role"><span class="tag tsig">WDB</span><p>Second subscriber, and the only process that writes intraday. Every 10 s it writes rows older than 5 event-minutes as an int-partition under <code>today/&lt;i&gt;/</code>. At end of day it merges those into a sorted date partition.</p></div>
     <div class="role"><span class="tag t1">IDB</span><p>Loads the WDB's int-partitions into memory and serves earlier-today queries through the same <code>selectFunc</code> API as the RDB and HDB. It grows all day and empties at end of day.</p></div>
@@ -1090,7 +1091,7 @@ q)count trade              <span class="c">/ about 10 s later: back down after t
 .wdb.sigRDB[cutoff];   <span class="c">/ async: RDB, drop rows &lt; cutoff</span>
 .wdb.sigIDB[]          <span class="c">/ async: IDB, load the new partition</span></pre></div>
       <p>Both calls are fire-and-forget, and the purge goes out first. Until the IDB finishes loading, the rows just below <code>cutoff</code> are in <b>neither</b> tier.</p>
-      <p>In Tick-X, the watermark travels through the tickerplant itself. Every subscriber therefore sees it in the same order as the data, and no gap can open.</p>
+      <p>In Tick-X, the watermark travels through the tickerplant itself, so the chained RDB sees it in the same order as the data and can&#x27;t shed a row it hasn&#x27;t received. The IDB reload is still fire-and-forget, though, so a short gap remains possible until the IDB has loaded the slice.</p>
       <p class="warn">The confirmed version swaps the gap for a brief overlap. Rows sit in both tiers until the purge lands, and the WDB's flush now waits on the IDB. This checkout chooses async and accepts the gap. The KX article describes the confirmed version, as the blueprint stood when the article was written.</p>
     </div>
     <div class="cmds">
@@ -3162,6 +3163,7 @@ cp log.q.kdbx log.q                                  # restore for KDB-X</pre></
   <ol class="refs">
       <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/blueprints-scalable-ingestion">blueprints-scalable-ingestion</a>. <span class="refnote">The repo this runbook runs: sharded TPs, WDB, IDB, segmented HDB, shard-aware gateway.</span></li>
       <li><span class="refauth">Nicholas Sansone, KX</span>, <a href="https://kx.com/blog/tick-x-vs-the-scalable-ingestion-blueprint-scale-kdb-tick-ingestion/">Tick-X vs. the Scalable Ingestion Blueprint: Two Ways to Scale kdb+ Tick Ingestion (July 2026)</a>. <span class="refnote">The blueprint&#x27;s design, the Tick-X watermark W, and the tier hand-off.</span></li>
+      <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/kdbx-tick-reference-architecture/tree/main/tick-x">Tick-X reference architecture</a>. <span class="refnote">Main and chained RDBs, the watermark file, and <code>.u.broadcastWatermark</code> in <code>u.q</code>.</span></li>
       <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/kdb-tick">kdb-tick</a>. <span class="refnote"><code>tick.q</code>, <code>u.q</code> and <code>r.q</code>, vendored unchanged in the blueprint.</span></li>
       <li><span class="refauth">KX</span>, <a href="https://github.com/KxSystems/kdb/blob/master/tick/chainedtick.q">chainedtick.q</a>. <span class="refnote">The chained tickerplant in Lab K.</span></li>
       <li><span class="refauth">KX Knowledge Base</span>, <a href="https://code.kx.com/q/kb/kdb-tick/">kdb+tick alternative architecture</a>. <span class="refnote">WDBs and intraday writedown in the KX reference architecture.</span></li>
