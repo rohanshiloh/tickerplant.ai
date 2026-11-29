@@ -626,9 +626,12 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div class="cols">
   <div class="col">
     <div class="step" id="step-01"><h3><span class="n">01</span>Check q and kx.log</h3>
-      <p>Expect <code>~/.kx/bin/q</code>, an empty QHOME, and <code>log OK</code>.</p>
+      <p>Expect <code>~/.kx/bin/q</code>, an empty QHOME, and <code>log OK</code>. Every process loads <code>log.q</code> first, and <code>log.q</code> calls <code>use`kx.log</code>, so if this check fails, nothing in the stack starts.</p>
       <div class="code"><pre>whence -p q; echo "QHOME=$QHOME"
-echo '@[use;`kx.log;{-2 "FAIL: ",x}]; -1 "log OK"; exit 0' | command q -q</pre></div>
+echo '@[{use x; -1 "log OK"};`kx.log;{-2 "FAIL: ",x}]; exit 0' | command q -q</pre></div>
+      <p>If it prints <code>FAIL: notfound: kx.log</code>, install the module, then run the check again. KDB-X doesn't ship <code>kx.log</code>: it's KX's open-source <a href="https://github.com/KxSystems/logging">logging</a> module, and it needs KX's <a href="https://github.com/KxSystems/printf">printf</a> module next to it in <code>~/.kx/mod/kx</code>.</p>
+      <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/logging.git &amp;&amp; git clone https://github.com/KxSystems/printf.git
+mkdir -p ~/.kx/mod/kx &amp;&amp; cp ~/Code/logging/log.q ~/Code/printf/printf.q ~/.kx/mod/kx/</pre></div>
     </div>
     <div class="step" id="step-02"><h3><span class="n">02</span>Clone</h3>
       <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/blueprints-scalable-ingestion.git</pre></div>
