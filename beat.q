@@ -68,17 +68,17 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     .beat.add[`newparts;0|count[.idb.loaded]-b 1]; .beat.add[`added;0|a-b 0];
     if[(b[0]>0) and a=0;
       .beat.say "WDB",.beat.sh," says the day is written, and today/ is gone, so I dropped ",.beat.f[b 0],
-        " rows. The HDB serves them from now on; I start the new day empty."]};f;x]};
+        " rows. The HDB serves them from now on; I start the new day empty."; .beat.reset[]]};f;x]};
 
 / ── end of day ────────────────────────────────────────────────────────────────────────────
 .beat.eodTP:{[f;x] .beat.around[{(.u.d;.u.i;@[hcount;.u.L;0];.u.L;.z.p;count distinct raze {x[;0]} each value .u.w)};
   {[b;x] .beat.say "end of day: closing ",string[b 0]," after ",.beat.f[b 1]," batches (",.beat.f[`long$1e-6*b 2],
     " MB in ",(last "/" vs string b 3),"). I sent end of day to my ",string[b 5]," subscribers, so RDB",.beat.sh,
     " clears and WDB",.beat.sh," writes the day to disk. Now logging ",string[.u.d]," to ",(last "/" vs string .u.L),
-    ". Took ",.beat.ms[b 4],"."};f;x]};
+    ". Took ",.beat.ms[b 4],"."; .beat.reset[]};f;x]};         / each summary covers one day
 .beat.eodRDB:{[f;x] .beat.around[{(.beat.dheld[];.z.p)};
   {[b;d] .beat.say "TP",.beat.sh," sent end of day ",string[d],": I cleared ",.beat.kv[b 0],
-    " rows and start the new day empty. WDB",.beat.sh," writes the day to disk. Took ",.beat.ms[b 1],"."};f;x]};
+    " rows and start the new day empty. WDB",.beat.sh," writes the day to disk. Took ",.beat.ms[b 1],"."; .beat.reset[]};f;x]};
 .beat.eodWDB:{[f;x] .beat.around[{(count @[key;.wdb.tmp;()];sum value .beat.dheld[];.z.p)};
   {[b;d] g:.beat.g;
     parts:g[{string x 0};b]; mem:g[{.beat.f x 1};b]; took:g[{.beat.ms x 2};b];
@@ -86,7 +86,7 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$"./",string d),t,`sym;0N]}[d] each dt};d];
     .beat.say "TP",.beat.sh," sent end of day ",g[string;d],": I merged ",parts," int-partitions and the ",mem,
       " rows still in memory into ",loc,"/",g[string;d],"/ (",rows," rows), deleted today/, then told the HDB to reload and IDB",
-      .beat.sh," to empty. Took ",took,"."; .beat.parts:`long$()};f;x]};          / the new day numbers today/ from 0 again
+      .beat.sh," to empty. Took ",took,"."; .beat.reset[]};f;x]};          / a new day: new counts, today/ numbered from 0 again
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount>b 0;
       :.beat.say "a WDB says its day is written (",string[.hdb.eodCount]," of ",string[.hdb.shards],

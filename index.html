@@ -883,17 +883,17 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     .beat.add[`newparts;0|count[.idb.loaded]-b 1]; .beat.add[`added;0|a-b 0];
     if[(b[0]&gt;0) and a=0;
       .beat.say &quot;WDB&quot;,.beat.sh,&quot; says the day is written, and today/ is gone, so I dropped &quot;,.beat.f[b 0],
-        &quot; rows. The HDB serves them from now on; I start the new day empty.&quot;]};f;x]};
+        &quot; rows. The HDB serves them from now on; I start the new day empty.&quot;; .beat.reset[]]};f;x]};
 
 / ── end of day ────────────────────────────────────────────────────────────────────────────
 .beat.eodTP:{[f;x] .beat.around[{(.u.d;.u.i;@[hcount;.u.L;0];.u.L;.z.p;count distinct raze {x[;0]} each value .u.w)};
   {[b;x] .beat.say &quot;end of day: closing &quot;,string[b 0],&quot; after &quot;,.beat.f[b 1],&quot; batches (&quot;,.beat.f[`long$1e-6*b 2],
     &quot; MB in &quot;,(last &quot;/&quot; vs string b 3),&quot;). I sent end of day to my &quot;,string[b 5],&quot; subscribers, so RDB&quot;,.beat.sh,
     &quot; clears and WDB&quot;,.beat.sh,&quot; writes the day to disk. Now logging &quot;,string[.u.d],&quot; to &quot;,(last &quot;/&quot; vs string .u.L),
-    &quot;. Took &quot;,.beat.ms[b 4],&quot;.&quot;};f;x]};
+    &quot;. Took &quot;,.beat.ms[b 4],&quot;.&quot;; .beat.reset[]};f;x]};         / each summary covers one day
 .beat.eodRDB:{[f;x] .beat.around[{(.beat.dheld[];.z.p)};
   {[b;d] .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,string[d],&quot;: I cleared &quot;,.beat.kv[b 0],
-    &quot; rows and start the new day empty. WDB&quot;,.beat.sh,&quot; writes the day to disk. Took &quot;,.beat.ms[b 1],&quot;.&quot;};f;x]};
+    &quot; rows and start the new day empty. WDB&quot;,.beat.sh,&quot; writes the day to disk. Took &quot;,.beat.ms[b 1],&quot;.&quot;; .beat.reset[]};f;x]};
 .beat.eodWDB:{[f;x] .beat.around[{(count @[key;.wdb.tmp;()];sum value .beat.dheld[];.z.p)};
   {[b;d] g:.beat.g;
     parts:g[{string x 0};b]; mem:g[{.beat.f x 1};b]; took:g[{.beat.ms x 2};b];
@@ -901,7 +901,7 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$&quot;./&quot;,string d),t,`sym;0N]}[d] each dt};d];
     .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,g[string;d],&quot;: I merged &quot;,parts,&quot; int-partitions and the &quot;,mem,
       &quot; rows still in memory into &quot;,loc,&quot;/&quot;,g[string;d],&quot;/ (&quot;,rows,&quot; rows), deleted today/, then told the HDB to reload and IDB&quot;,
-      .beat.sh,&quot; to empty. Took &quot;,took,&quot;.&quot;; .beat.parts:`long$()};f;x]};          / the new day numbers today/ from 0 again
+      .beat.sh,&quot; to empty. Took &quot;,took,&quot;.&quot;; .beat.reset[]};f;x]};          / a new day: new counts, today/ numbered from 0 again
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount&gt;b 0;
       :.beat.say &quot;a WDB says its day is written (&quot;,string[.hdb.eodCount],&quot; of &quot;,string[.hdb.shards],
