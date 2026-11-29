@@ -220,12 +220,12 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div class="meta">KDB-X Community Edition<br>~/Code/blueprints-scalable-ingestion<br><a href="https://github.com/KxSystems/blueprints-scalable-ingestion">github.com/KxSystems/blueprints-scalable-ingestion</a></div>
 </header>
 
-<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic feed offers about 525K rows a second (5,000 quotes and about 250 trades per event-second, replayed 100× faster than real time); what actually arrives can be lower, and <a href="#perf-collector">P1</a> measures it. Each process runs in its own Warp tab.</p>
+<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic feed offers about 105K rows a second (1,000 quotes and 50 trades per event-second, replayed 100× faster than real time; <a href="#step-00">step 00</a> sets the rate); what actually arrives can be lower, and <a href="#perf-collector">P1</a> measures it. Each process runs in its own Warp tab.</p>
 <p class="notice">Commands that start, stop and inspect the blueprint come from its repo. Code written for this runbook is tagged <span class="tag tun">untested</span> until it has been run end to end, so expect small fixes there.</p>
 
 <nav class="toc" aria-label="Contents">
   <div><h4><a href="#overview">How It Fits Together</a></h4><ol><li><a href="#arch">Architecture Diagram</a></li><li><a href="#sharding">What Sharding Means</a></li><li><a href="#basic-vs-sharded">Basic vs Sharded</a></li><li><a href="#tradeoffs">Trade-offs</a></li><li><a href="#sync">Keeping RDB and IDB in Sync</a></li><li><a href="#roles">What Each Process Does</a></li><li><a href="#gateway">The Shard-aware Gateway</a></li><li><a href="#disk">What Lands on Disk</a></li></ol></div>
-  <div><h4><a href="#run">Run It</a></h4><ol><li><a href="#step-01"><span class="tn">01</span>Check q and kx.log</a></li><li><a href="#step-02"><span class="tn">02</span>Clone</a></li><li><a href="#step-03"><span class="tn">03</span>Clean Up Before Every Launch</a></li><li><a href="#step-04"><span class="tn">04</span>Start, One Process per Tab</a></li><li><a href="#step-04b"><span class="tn">04b</span>Or Start Without Warp</a></li><li><a href="#step-05"><span class="tn">05</span>Check Processes Are Up</a></li><li><a href="#step-06"><span class="tn">06</span>Query the Gateway</a></li><li><a href="#step-07"><span class="tn">07</span>Stop</a></li></ol></div>
+  <div><h4><a href="#run">Run It</a></h4><ol><li><a href="#step-00"><span class="tn">00</span>Choose the Data Rate</a></li><li><a href="#step-01"><span class="tn">01</span>Check q and kx.log</a></li><li><a href="#step-02"><span class="tn">02</span>Clone</a></li><li><a href="#step-03"><span class="tn">03</span>Clean Up Before Every Launch</a></li><li><a href="#step-04"><span class="tn">04</span>Start, One Process per Tab</a></li><li><a href="#step-04b"><span class="tn">04b</span>Or Start Without Warp</a></li><li><a href="#step-05"><span class="tn">05</span>Check Processes Are Up</a></li><li><a href="#step-06"><span class="tn">06</span>Query the Gateway</a></li><li><a href="#step-07"><span class="tn">07</span>Stop</a></li></ol></div>
   <div><h4><a href="#rules">The Five Rules</a></h4><ol><li><a href="#rule-1"><span class="tn">1</span>Keep All Messaging Asynchronous</a></li><li><a href="#rule-2"><span class="tn">2</span>One Job per Process</a></li><li><a href="#rule-3"><span class="tn">3</span>Offload Frequently Run Queries</a></li><li><a href="#rule-4"><span class="tn">4</span>Replicate for Resilience and Concurrency</a></li><li><a href="#rule-5"><span class="tn">5</span>Use Gateways for Transparency</a></li><li><a href="#rules-scorecard"><span class="tn">·</span>How the Blueprint Scores</a></li></ol></div>
   <div class="toc-labs"><h4><a href="#labs">Labs</a></h4><ol><li><a href="#lab-a"><span class="tn">A</span>Sharding and Routing</a></li><li><a href="#lab-b"><span class="tn">B</span>The WDB Flush</a></li><li><a href="#lab-c"><span class="tn">C</span>The IDB and the RDB Hand-off</a></li><li><a href="#lab-d"><span class="tn">D</span>The Segmented HDB</a></li><li><a href="#lab-e"><span class="tn">E</span>End of Day and the Merge</a></li><li><a href="#lab-f"><span class="tn">F</span>Tickerplant Internals and Recovery</a></li><li><a href="#lab-g"><span class="tn">G</span>The Tier Hand-off: Gap or Confirmed</a></li><li><a href="#lab-h"><span class="tn">H</span>The Soft Memory Cap</a></li><li><a href="#lab-i"><span class="tn">I</span>A TP Log That Says How Far it&#x27;s Safe to Read</a></li><li><a href="#lab-j"><span class="tn">J</span>A CEP Across Both Shards, and a Slow Consumer</a></li><li><a href="#lab-k"><span class="tn">K</span>Driving tick.q and u.q by Hand</a></li><li><a href="#chained-tp"><span class="tn">K·</span>Chained TP Diagram</a></li><li><a href="#sharded-vs-chained"><span class="tn">K·</span>Sharded vs Chained TPs</a></li></ol></div>
   <div><h4><a href="#variants">Variants</a></h4><ol><li><a href="#lab-eplus"><span class="tn">E+</span>Sort Workers at End of Day</a></li><li><a href="#lab-fplus"><span class="tn">F+</span>Restarting the WDB from a Checkpoint</a></li><li><a href="#lab-fplus-dups"><span class="tn">F+·</span>Avoiding and Removing Duplicates</a></li><li><a href="#lab-hplus"><span class="tn">H+</span>Hard Limits: -w, -T and -g</a></li><li><a href="#lab-jplus"><span class="tn">J+</span>Recovering a CEP Without the Log</a></li><li><a href="#lab-kplus"><span class="tn">K+</span>An Async Gateway</a></li></ol></div>
@@ -625,6 +625,25 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <h2>Run It</h2>
   <div class="cols">
   <div class="col">
+    <div class="step" id="step-00"><h3><span class="n">00</span>Choose the Data Rate</h3>
+      <p>The feed takes three flags. <code>-bbo</code> and <code>-trades</code> are rows per second of event time, so they set how big a simulated day is. <code>-speedup</code> is how many event seconds pass each wall second, so it sets how fast that day arrives. This runbook uses <code>-bbo 1000 -trades 50 -speedup 100</code>.</p>
+      <p class="warn"><b>Watch the disk.</b> While the day runs, every row is written twice: once to its TP's log and once to <code>today/</code>. End of day writes it a third time, into the date partition, before <code>today/</code> is deleted. The TP logs and the dates stay until you delete them (step 03), and the feed starts a new day every few minutes until you stop it (step 07).</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Flags</th><th>Rows a second</th><th>Disk a minute</th><th>One day, per copy</th><th>A day lasts</th></tr></thead>
+        <tbody>
+          <tr><td><code>-bbo 5000 -trades 250 -speedup 100</code></td><td class="p">525K</td><td class="p">~4.2 GB</td><td class="p">~8.1 GB</td><td>~4 min</td></tr>
+          <tr><td><code>-bbo 1000 -trades 50 -speedup 100</code> (this runbook)</td><td class="p">105K</td><td class="p">~0.8 GB</td><td class="p">~1.6 GB</td><td>~4 min</td></tr>
+          <tr><td><code>-bbo 500 -trades 25 -speedup 100</code></td><td class="p">53K</td><td class="p">~0.4 GB</td><td class="p">~0.8 GB</td><td>~4 min</td></tr>
+          <tr><td><code>-bbo 1000 -trades 50 -speedup 20</code></td><td class="p">21K</td><td class="p">~0.17 GB</td><td class="p">~1.6 GB</td><td>~20 min</td></tr>
+        </tbody></table></div>
+      <p>The figures are estimates, at about 66 bytes a row (<a href="#ref-tuning-the-load">Tuning the Load</a>). Disk a minute counts the log and <code>today/</code> together. Lower <code>-bbo</code> to use less disk; lower <code>-speedup</code> to slow everything down, including how often end of day comes round. Set the flags before step 04.</p>
+      <div class="code"><pre><span class="c"># Warp: rewrite the FEED line in the installed launch configuration (pick your own values)</span>
+sed -i '' -E 's/-speedup [0-9]+ -bbo [0-9]+ -trades [0-9]+/-speedup 100 -bbo 1000 -trades 50/' ~/.warp/launch_configurations/sharded-tp.yaml
+<span class="c"># without Warp: the same three flags on the feed line in step 04b, or for the repo's own script:</span>
+BBO=1000 TRADES=50 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh
+<span class="c"># while it runs, from the repo</span>
+df -h . ; du -sh data</pre></div>
+    </div>
     <div class="step" id="step-01"><h3><span class="n">01</span>Check q and kx.log</h3>
       <p>Expect <code>~/.kx/bin/q</code>, an empty QHOME, and <code>log OK</code>. Every process loads <code>log.q</code> first, and <code>log.q</code> calls <code>use`kx.log</code>, so if this check fails, nothing in the stack starts.</p>
       <div class="code"><pre>whence -p q; echo "QHOME=$QHOME"
@@ -642,9 +661,10 @@ mkdir -p ~/.kx/mod/kx &amp;&amp; cp ~/Code/logging/log.q ~/Code/printf/printf.q 
 for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done   <span class="c"># only feeds started from this folder</span>
 mkdir -p logs data/hdb data/segment0/sym data/segment1/sym
 [ -f data/hdb/par.txt ] || printf '../segment0/sym\n../segment1/sym\n' &gt; data/hdb/par.txt
-rm -rf data/segment{0,1}/sym/today; rm -f data/segment{0,1}/sym20*
+rm -rf data/segment{0,1}/sym/today
+find data/segment0 data/segment1 -maxdepth 1 -name 'sym20*' -delete   <span class="c"># old TP logs; find, because zsh stops on a pattern that matches nothing</span>
 <span class="c"># to start from no history at all, also delete every past date and the sym file:</span>
-<span class="c"># rm -rf data/segment{0,1}/sym/20* data/hdb/sym</span></pre></div>
+<span class="c"># find data/segment0/sym data/segment1/sym -maxdepth 1 -name '20*' -exec rm -rf {} +; rm -f data/hdb/sym</span></pre></div>
     </div>
     <div class="step" id="step-04"><h3><span class="n">04</span>Start, One Process per Tab</h3>
       <p>Install the launch configuration once, then open <b>Launch Configuration → Sharded TP</b> from Warp's Command Palette. You get 12 tabs: <code>CTRL</code>, then <code>TP0</code> <code>IDB0</code> <code>RDB0</code> <code>WDB0</code>, <code>TP1</code> <code>IDB1</code> <code>RDB1</code> <code>WDB1</code>, <code>HDB</code>, <code>GW</code> and <code>FEED</code>.</p>
@@ -733,12 +753,12 @@ windows:
         layout:
           cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
-            - exec: printf &quot;\033]0;FEED\007&quot;; sleep 16 &amp;&amp; q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 5000 -trades 250
+            - exec: printf &quot;\033]0;FEED\007&quot;; sleep 16 &amp;&amp; q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50
 </pre></div>
       </details>
     </div>
     <div class="step" id="step-04b"><h3><span class="n">04b</span>Or Start Without Warp</h3>
-      <p>The repo's one-shot script does everything: <code>BBO=5000 TRADES=250 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh</code>. To start each process yourself, run the cleanup step, then paste this block. It starts every process in the background, in the same order, with each one logging to <code>logs/</code>. To run a process in the foreground instead, give it its own terminal and drop its <code>&lt;/dev/null &gt;… 2&gt;&amp;1 &amp;</code>.</p>
+      <p>The repo's one-shot script does everything: <code>BBO=1000 TRADES=50 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh</code>. To start each process yourself, run the cleanup step, then paste this block. It starts every process in the background, in the same order, with each one logging to <code>logs/</code>. To run a process in the foreground instead, give it its own terminal and drop its <code>&lt;/dev/null &gt;… 2&gt;&amp;1 &amp;</code>.</p>
       <div class="code"><pre class="tall">cd ~/Code/blueprints-scalable-ingestion; D=$PWD
 <span class="c"># shard 0 (A–M)</span>
 q tick/tick.q sym data/segment0 -p 5010 &lt;/dev/null &gt;logs/tp0.log 2&gt;&amp;1 &amp; sleep 2
@@ -753,7 +773,7 @@ q sharded/wdb.q localhost:5020 localhost:5012 -p 5023 -hdbdir $D/data/hdb -eoi 5
 <span class="c"># shared HDB + gateway, then the feed</span>
 q tick/hdb.q data/hdb -p 5012 -shards 2 &lt;/dev/null &gt;logs/hdb.log 2&gt;&amp;1 &amp; sleep 2
 q sharded/shardedgw.q -rdb0 :localhost:5011 -rdb1 :localhost:5021 -idb0 :localhost:5015 -idb1 :localhost:5025 -hdb :localhost:5012 -p 5030 &lt;/dev/null &gt;logs/gw.log 2&gt;&amp;1 &amp; sleep 2
-q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 5000 -trades 250 &lt;/dev/null &gt;logs/feed.log 2&gt;&amp;1 &amp;
+q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50 &lt;/dev/null &gt;logs/feed.log 2&gt;&amp;1 &amp;
 tail -f logs/wdb0.log</pre></div>
     </div>
   </div>
@@ -773,6 +793,67 @@ lsof -nP -iTCP -sTCP:LISTEN | grep -E ':50(1[0-5]|2[0-5]|30)'</pre></div>
           <tr><td>Gateway</td><td class="p" colspan="2">5030</td><td>Small</td></tr>
           <tr><td>Feed</td><td colspan="2">no port</td><td>Using CPU</td></tr>
         </tbody></table></div>
+      <p><b>Status lines.</b> Each WDB logs a <code>WDB flush</code> line every 10 s. <code>beat.q</code>, in this runbook's repo, adds a line every 10 s to the TPs and RDBs, each in its own tab. A TP's line shows messages and rows per table since the last line, and per second, then today's log and the bytes queued for subscribers. An RDB's line shows rows that arrived, rows held per table, the event-time window of <code>trade</code> it holds, and memory in use. Load it from a q in CTRL:</p>
+      <div class="code"><pre>q)f:"\\l ",getenv[`HOME],"/Code/tickerplant.ai/beat.q"
+q){h:hopen x; h f; hclose h} each 5010 5011 5020 5021    <span class="c">/ add 5013 5023 for the WDBs</span>
+q){h:hopen x; h".beat.stop[]"; hclose h} each 5010 5011 5020 5021   <span class="c">/ to remove it</span></pre></div>
+      <details><summary>Show beat.q</summary>
+        <div class="code"><pre class="tall">/ beat.q: a status line every 10 s in this process&#x27;s own window, in the style of the WDB&#x27;s &quot;WDB flush&quot; line.
+/ Load it into a running process with an ABSOLUTE path (RDB, WDB, IDB and HDB have cd&#x27;d elsewhere):
+/   \l /Users/you/Code/tickerplant.ai/beat.q
+/ or into several at once from a q in CTRL (Run It 05).
+/ On a TP:  messages and rows per table since the last line, and per second; messages in today&#x27;s log and its
+/           size; bytes queued for subscribers.
+/ Elsewhere: rows that arrived since the last line, and per second; rows held now per table; the event-time
+/           window of trade held in memory; memory in use.
+/ It wraps the update function (.u.upd on a TP, upd elsewhere) to count, and chains onto the existing .z.ts,
+/ so the TP&#x27;s end-of-day check and the WDB&#x27;s flush keep running. Change the interval with .beat.iv:0D00:00:05.
+/ Undo with .beat.stop[]. If perf.q or a variant wraps the same function later, stop that one first.
+
+.beat.iv:0D00:00:10;
+.beat.names:5010 5011 5013 5015 5020 5021 5023 5025 5012 5030!`TP0`RDB0`WDB0`IDB0`TP1`RDB1`WDB1`IDB1`HDB`GW;
+.beat.me:{$[null p:.beat.names &quot;j&quot;$system&quot;p&quot;; `$&quot;p&quot;,string system&quot;p&quot;; p]}[];
+.beat.tp:`upd in key `.u;                              / a tickerplant: count at .u.upd
+
+/ rows in one update: a table (subscriber side), a list of columns, or one row of atoms (TP side)
+.beat.rc:{$[98=type x; count x; 0&gt;type first x; 1; count first x]};
+/ 1234567 -&gt; &quot;1,234,567&quot;
+.beat.f:{reverse &quot;,&quot; sv 3 cut reverse string x};
+.beat.reset:{.beat.m:0j; .beat.r:(`symbol$())!`long$(); .beat.t0:.z.p};
+.beat.reset[];
+.beat.wrap:{[f;t;x] .beat.m+:1; .beat.r[t]:(.beat.rc x)+0^.beat.r t; f[t;x]};
+/ &quot;trade=1,234 (123/s), bbo=...&quot; for the rows counted since the last line
+.beat.rates:{[s] &quot;, &quot; sv {[s;t] string[t],&quot;=&quot;,.beat.f[.beat.r t],&quot; (&quot;,.beat.f[`long$(.beat.r t)%s],&quot;/s)&quot;}[s] each key .beat.r};
+
+.beat.lineTP:{[s]
+  v:&quot;j&quot;$sum each value .z.W;
+  &quot; &quot; sv (string .beat.me; &quot;msgs=&quot;,.beat.f[.beat.m],&quot; (&quot;,.beat.f[`long$.beat.m%s],&quot;/s)&quot;;
+    &quot;rows: &quot;,$[count .beat.r; .beat.rates s; &quot;none&quot;];
+    &quot;| log=&quot;,.beat.f[.u.i],&quot; msgs, &quot;,.beat.f[`long$1e-6*@[hcount;.u.L;0]],&quot;MB&quot;;
+    &quot;| queued=&quot;,.beat.f[sum v],&quot;B, max &quot;,.beat.f[max 0,v],&quot;B over &quot;,string[count v],&quot; handles&quot;)};
+
+.beat.lineDB:{[s]
+  ts:t where {`time in cols x} each t:tables`.;
+  w:$[(`trade in ts) and count trade; &quot;trade window &quot;,(string`time$min trade`time),&quot;-&quot;,string`time$max trade`time; &quot;trade window empty&quot;];
+  &quot; &quot; sv (string .beat.me; &quot;in=&quot;,.beat.f[sum .beat.r],&quot; rows (&quot;,.beat.f[`long$(sum .beat.r)%s],&quot;/s)&quot;;
+    &quot;| held: &quot;,&quot;, &quot; sv {string[x],&quot;=&quot;,.beat.f count get x} each ts;
+    &quot;| &quot;,w; &quot;| used=&quot;,.beat.f[`long$1e-6*.Q.w[]`used],&quot;MB&quot;)};
+
+.beat.say:{$[`log in key `.; .log.info x; -1 string[.z.p],&quot; &quot;,x];};
+.beat.tick:{s:1e-9*&quot;j&quot;$.z.p-.beat.t0; .beat.say $[.beat.tp; .beat.lineTP s; .beat.lineDB s]; .beat.reset[]};
+
+/ install: wrap the update function once, chain the timer, make sure a timer is running
+.beat.fn:$[.beat.tp; `.u.upd; `upd in key `.; `upd; `];
+if[not[null .beat.fn] and not `orig in key `.beat; .beat.orig:get .beat.fn; .beat.fn set .beat.wrap[.beat.orig]];
+if[not `prevts in key `.beat; .beat.prevts:@[get;`.z.ts;{{}}]; .beat.started:0=system&quot;t&quot;];
+.z.ts:{.beat.prevts x; if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
+if[0=system&quot;t&quot;; system&quot;t 1000&quot;];
+
+.beat.stop:{if[not null .beat.fn; .beat.fn set .beat.orig]; .z.ts:.beat.prevts; if[.beat.started; system&quot;t 0&quot;];
+  delete orig, prevts from `.beat; -1&quot;beat: stopped&quot;};
+
+-1&quot;beat: &quot;,string[.beat.me],&quot; a status line every &quot;,string[.beat.iv],&quot;, counting at &quot;,$[null .beat.fn;&quot;nothing&quot;;string .beat.fn];</pre></div>
+      </details>
     </div>
     <div class="step" id="step-06"><h3><span class="n">06</span>Query the Gateway</h3>
       <div class="code"><pre>q)gw:hopen 5030
@@ -1134,7 +1215,7 @@ q).wdb.sigRDB:.wdb.sigRDB0</pre></div>
       <div class="where">Run in <span class="tag t0">RDB0</span><span class="tag tsh">GW</span><span class="tag tany">shell</span></div>
       <p><code>metrics/met.q</code> wraps the RDB's <code>upd</code>. Before every bbo or trade insert, it compares used heap (<code>first system"w"</code>) with <code>.met.maxBytes</code>, which is <code>-maxmb</code> × 10⁶. At the cap it drops the batch and logs once: lower BBO/SPEEDUP, or use sharded mode. The RDB stays alive and queryable instead of growing until the OS kills it.</p>
       <p>The cap only affects the RDB. The WDB is a separate subscriber, so in sharded mode the dropped rows still reach disk, the IDB and the HDB. The TP log also still has them, so restarting the RDB replays them.</p>
-      <p class="notice">Basic mode has no writedown, so its RDB holds the whole day and has to hit the cap eventually. In sharded mode the WDB purge should keep each RDB to a few hundred MB, far below 3000 MB; P1&#x27;s memory column shows what yours actually holds. That's the bottleneck the blueprint was built to demonstrate.</p>
+      <p class="notice">Basic mode has no writedown, so its RDB holds the whole day and has to hit the cap eventually. In sharded mode the WDB purge should keep each RDB to a small fraction of that, far below 3000 MB; P1&#x27;s memory column shows what yours actually holds. That's the bottleneck the blueprint was built to demonstrate.</p>
       <p class="vlink">Variant <a href="#lab-hplus">H+</a> adds the hard limits: <code>-w</code>, <code>-T</code> and <code>-g</code>.</p>
     </div>
     <div class="cmds">
@@ -1201,7 +1282,7 @@ q)hclose h; hdel L</pre></div>
       <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span><span class="tag tun">untested</span></div>
       <p>A CEP that needs every symbol, such as a market-wide VWAP board, has to subscribe to <b>both</b> tickerplants. That's the consumer-side cost of sharding.</p>
       <p>The second half shows why stacks add a chained TP. If a subscriber stops reading, the TP keeps writing to its socket and the backlog builds up in TP memory, visible in <code>.z.W</code>.</p>
-      <p class="notice">This lab only subscribes to <code>trade</code> (about 25K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
+      <p class="notice">This lab only subscribes to <code>trade</code> (about 5K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
       <p class="vlink">Variant <a href="#lab-jplus">J+</a> lets this CEP recover after a restart from the IDB and RDB instead of the log.</p>
     </div>
     <div class="cmds">
@@ -2166,7 +2247,7 @@ cd ~/Code/tplog-demo/fast &amp;&amp; q tick/tplogger.q :5090 -p 5091
 cd ~/Code/tplog-demo/fast &amp;&amp; q tick/r.q :5090 -p 5092
 
 <span class="c"># between runs: stop everything and delete the logs</span>
-kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; rm -f ~/Code/tplog-demo/*/sym20* ~/Code/tplog-demo/*/tplog20*</pre></div>
+kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; find ~/Code/tplog-demo -maxdepth 2 \( -name 'sym20*' -o -name 'tplog20*' \) -delete</pre></div>
       <details><summary>Show tplog-demo.sh</summary>
         <div class="code"><pre class="tall">#!/usr/bin/env bash
 # tplog-demo.sh: builds two side-by-side tick stacks for throughput experiments
@@ -2420,7 +2501,7 @@ q).u.pub:.u.pub0                          <span class="c">/ undo</span></pre></d
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c"># stop the old stack and delete its log, then start the TP in batch mode and the RDB</span>
-kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; rm -f ~/Code/tplog-demo/vanilla/sym20*
+kill $(lsof -t -i :5090 -i :5091 -i :5092) 2&gt;/dev/null; find ~/Code/tplog-demo/vanilla -maxdepth 1 -name 'sym20*' -delete
 cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick.q sym . -p 5090 -t 100     <span class="c"># terminal 1: TP</span>
 cd ~/Code/tplog-demo/vanilla &amp;&amp; q tick/r.q :5090 :5093 -p 5092    <span class="c"># terminal 2: RDB</span></pre></div>
       <div class="code"><pre><span class="c">/ RDB console (terminal 2): load the collector before sending load</span>
@@ -3033,7 +3114,7 @@ q)select from trade where int=sym?`AAPL
       </div>
       <div class="col">
         <p><b>End of day ignores the real calendar here.</b> <code>.u.ts</code> checks <code>.z.D</code> against <code>.u.d</code> every second. Because the feed calls <code>.u.endofday[]</code> every simulated session, <code>.u.d</code> runs ahead of the calendar and the midnight check never fires.</p>
-        <p><b>Old logs are yours to delete.</b> tick.q rolls a new <code>sym&lt;date&gt;</code> every end of day and never removes old ones. Here every simulated day adds one, which is what the cleanup step's <code>rm -f data/segment{0,1}/sym20*</code> is for.</p>
+        <p><b>Old logs are yours to delete.</b> tick.q rolls a new <code>sym&lt;date&gt;</code> every end of day and never removes old ones. Here every simulated day adds one, which is what the cleanup step's <code>find … -name 'sym20*' -delete</code> line is for.</p>
       </div>
     </div>
   </div>
@@ -3073,15 +3154,15 @@ q)select from trade where int=sym?`AAPL
       <div class="tbl"><table>
         <thead><tr><th>Knob</th><th>Meaning</th><th>Repo default</th><th>This runbook</th></tr></thead>
         <tbody>
-          <tr><td><code>BBO</code></td><td>bbo rows per event-second</td><td class="p">100000</td><td class="p">5000</td></tr>
-          <tr><td><code>TRADES</code></td><td>trade rows per event-second</td><td class="p">5000</td><td class="p">250</td></tr>
+          <tr><td><code>BBO</code></td><td>bbo rows per event-second</td><td class="p">100000</td><td class="p">1000</td></tr>
+          <tr><td><code>TRADES</code></td><td>trade rows per event-second</td><td class="p">5000</td><td class="p">50</td></tr>
           <tr><td><code>SPEEDUP</code></td><td>simulated clock vs wall clock</td><td class="p">100</td><td class="p">100</td></tr>
           <tr><td><code>RDB_MAXMB</code></td><td>soft RDB cap in MB</td><td class="p">8000 / 3000</td><td class="p">3000</td></tr>
         </tbody></table></div>
-      <p><b>Offered load</b> is roughly (BBO + TRADES) × SPEEDUP rows/sec, so (5000 + 250) × 100 gives about 525K/s, of which 500K is quotes.</p>
-      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 8 GB at <code>BBO=5000</code> and about 46 GB at 30000 (decimal GB, quotes only; trades add about 5%). <code>SPEEDUP</code> changes only the pace, not the size.</p>
+      <p><b>Offered load</b> is roughly (BBO + TRADES) × SPEEDUP rows/sec, so (1000 + 50) × 100 gives about 105K/s, of which 100K is quotes.</p>
+      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 1.5 GB at <code>BBO=1000</code>, 8 GB at 5000 and 46 GB at 30000 (decimal GB, quotes only; trades add about 5%). <code>SPEEDUP</code> changes only the pace, not the size.</p>
       <p>The repo's dashboard demo load is <code>BBO=30000 TRADES=1500 SPEEDUP=100</code>, about 3.1M rows/s. It's a short stress burst: watch for a minute or two, then stop.</p>
-      <p>The Warp config and the 04b block pass <code>-bbo 5000 -trades 250 -speedup 100</code> directly on the FEED line. To change the load, edit those values there; the environment variables only affect <code>up-*.sh</code>.</p>
+      <p>The Warp config and the 04b block pass <code>-bbo 1000 -trades 50 -speedup 100</code> directly on the FEED line. To change the load, edit those values there (<a href="#step-00">step 00</a> has a one-line edit for the Warp config); the environment variables only affect <code>up-*.sh</code>.</p>
     </div>
 
     <div class="step" id="ref-community-edition-limits"><h3>Community Edition Limits</h3>
@@ -3094,7 +3175,7 @@ q)select from trade where int=sym?`AAPL
     </div>
 
     <div class="step" id="ref-disk-usage"><h3>Disk Usage</h3>
-      <p>TP logs grow with every batch and can reach hundreds of GB under sustained load. The <code>today/</code> directories and date partitions add to that.</p>
+      <p>TP logs grow with every batch and can reach hundreds of GB under sustained load. The <code>today/</code> directories and date partitions add to that. <a href="#step-00">Step 00</a> estimates how fast each rate fills the disk.</p>
       <div class="code"><pre>du -sh data/segment{0,1}/sym20* data/segment{0,1}/sym 2&gt;/dev/null
 ./down.sh --clean-tp-logs                  # stop and delete leftover TP logs</pre></div>
     </div>

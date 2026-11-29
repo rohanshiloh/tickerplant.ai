@@ -78,11 +78,11 @@ dmpChk0:{[t;w]
 / J+'s .u.ix and .u.maxId. Each entry says which ones it found (1b = was changed, now restored). Safe to run twice.
 / Not undone: the extra WDB0 flushes (Lab B, G), Lab K's test trades, Lab D's p on the HDB, and WDB0's IDB handle,
 / which the patched purge may open early (the stock code opens the same handle on its next flush anyway).
-.dmp.fixTP:"{a:`upd0 in key `.u; if[a; .u.upd:.u.upd0; delete upd0 from `.u]; b:`eod0 in key `.u; if[b; .u.endofday:.u.eod0; delete eod0 from `.u]; c:`maxId in key `.u; if[c; delete ix, maxId from `.u]; `upd`endofday`watermark!(a;b;c)}[]";
+.dmp.fixTP:"{a:`upd0 in key `.u; if[a; .u.upd:.u.upd0; delete upd0 from `.u]; b:`eod0 in key `.u; if[b; .u.endofday:.u.eod0; delete eod0 from `.u]; c:`maxId in key `.u; if[c; delete maxId from `.u]; if[`ix in key `.u; delete ix from `.u]; `upd`endofday`watermark!(a;b;c)}[]";
 tpRestore:{[]
   `wdb0`rdb0`hdb`tp0`tp1!(
     rq[5013;"{a:`sigRDB0 in key `.wdb; if[a; .wdb.sigRDB:.wdb.sigRDB0; delete sigRDB0 from `.wdb]; enlist[`purge]!enlist a}[]"];
-    rq[5011;"{a:`maxBytes0 in key `.met; if[a; .met.maxBytes:.met.maxBytes0; .met.memWarned:.met.memWarned0; delete maxBytes0, memWarned0 from `.met]; b:`g0 in key `.met; if[b; system\"g \",string .met.g0; delete g0 from `.met]; `cap`gc`capMb`g!(a;b;.met.maxBytes%1e6;system\"g\")}[]"];
+    rq[5011;"{a:`maxBytes0 in key `.met; if[a; .met.maxBytes:.met.maxBytes0; delete maxBytes0 from `.met]; if[`memWarned0 in key `.met; .met.memWarned:.met.memWarned0; delete memWarned0 from `.met]; b:`g0 in key `.met; if[b; system\"g \",string .met.g0; delete g0 from `.met]; `cap`gc`capMb`g!(a;b;.met.maxBytes%1e6;system\"g\")}[]"];
     rq[5012;"{a:`T0 in key `.hdb; if[a; system\"T \",string .hdb.T0; delete T0 from `.hdb]; `timeout`T!(a;system\"T\")}[]"];
     rq[5010;.dmp.fixTP];
     rq[5020;.dmp.fixTP])};
