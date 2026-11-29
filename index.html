@@ -637,6 +637,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
           <tr><td><code>-bbo 1000 -trades 50 -speedup 20</code></td><td class="p">21K</td><td class="p">~0.17 GB</td><td class="p">~1.6 GB</td><td>~20 min</td></tr>
         </tbody></table></div>
       <p>The figures are estimates, at about 66 bytes a row (<a href="#ref-tuning-the-load">Tuning the Load</a>). Disk a minute counts the log and <code>today/</code> together. Lower <code>-bbo</code> to use less disk; lower <code>-speedup</code> to slow everything down, including how often end of day comes round. Set the flags before step 04.</p>
+      <p><b>Days are simulated.</b> The feed ends each day itself at 16:00 event time, about every 4 minutes at <code>-speedup 100</code>. Each end of day moves the TPs' date on by one and starts new log files <code>sym&lt;date&gt;</code>, whatever the real date is, and the HDB gets a date partition the same way (<a href="#lab-e">Lab E</a>). So a 10-minute run leaves three logs per shard: two full days and a third cut short when you stopped, and partitions run ahead of the calendar.</p>
       <div class="code"><pre><span class="c"># Warp: rewrite the FEED line in the installed launch configuration (pick your own values)</span>
 sed -i '' -E 's/-speedup [0-9]+ -bbo [0-9]+ -trades [0-9]+/-speedup 100 -bbo 1000 -trades 50/' ~/.warp/launch_configurations/sharded-tp.yaml
 <span class="c"># without Warp: the same three flags on the feed line in step 04b, or for the repo's own script:</span>
@@ -675,6 +676,7 @@ sed -i &#x27;&#x27; &quot;s#/Users/you#$HOME#&quot; ~/.warp/launch_configuration
         <div class="code"><pre class="tall">---
 # Warp launch configuration: KX sharded tickerplant, one process per tab.
 # Install: cp sharded-tp.yaml ~/.warp/launch_configurations/
+#          sed -i '' "s#/Users/you#$HOME#" ~/.warp/launch_configurations/sharded-tp.yaml   (your home folder in every cwd)
 # Run:     Command Palette → &quot;Launch Configuration&quot; → Sharded TP
 # Run the cleanup step in a normal terminal FIRST. Never clean up from inside this config:
 # down.sh kills q on 5010-5030 and deletes TP logs, which races the tabs starting up.
@@ -687,7 +689,7 @@ windows:
         layout:
           cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
-            - exec: ctrl_title(){ printf &quot;\033]0;CTRL\007&quot;; }; precmd_functions+=(ctrl_title); ctrl_title; echo &quot;Control tab. Run the cleanup step (03) BEFORE launching; stop with step 07, which stops only this folder&#x27;s feed&quot;
+            - exec: ctrl_title(){ printf &quot;\033]0;CTRL\007&quot;; }; precmd_functions+=(ctrl_title); ctrl_title; echo &quot;Control tab. Run the cleanup step (03) BEFORE launching; stop with step 07, which stops only this folder&#x27;s feed&quot;; sleep 25 &amp;&amp; q /Users/you/Code/tickerplant.ai/beat.q -push -q
       - title: TP0
         color: blue
         layout:
@@ -793,66 +795,197 @@ lsof -nP -iTCP -sTCP:LISTEN | grep -E ':50(1[0-5]|2[0-5]|30)'</pre></div>
           <tr><td>Gateway</td><td class="p" colspan="2">5030</td><td>Small</td></tr>
           <tr><td>Feed</td><td colspan="2">no port</td><td>Using CPU</td></tr>
         </tbody></table></div>
-      <p><b>Status lines.</b> Each WDB logs a <code>WDB flush</code> line every 10 s. <code>beat.q</code>, in this runbook's repo, adds a line every 10 s to the TPs and RDBs, each in its own tab. A TP's line shows messages and rows per table since the last line, and per second, then today's log and the bytes queued for subscribers. An RDB's line shows rows that arrived, rows held per table, the event-time window of <code>trade</code> it holds, and memory in use. Load it from a q in CTRL:</p>
+      <p><b>Status lines.</b> About 25 s after launch the CTRL tab runs <code>beat.q -push</code>, from this runbook's repo. It loads <code>beat.q</code> into the TPs, RDBs, WDBs, IDBs and HDB, then exits. From then on each process says in its own tab what it does and who it is dealing with. Together the tabs narrate the hand-offs in the diagram at the top. I haven't run it against the stack yet.</p>
+      <ul>
+        <li><b>On load</b>, one line on its role and its neighbours.</li>
+        <li><b>A summary</b> every 30 s on a TP, 45 s on an RDB, 60 s on a WDB, 90 s on an IDB and 2 min on the HDB: what came in, what went out, and what it holds.</li>
+        <li><b>At end of day</b>, a line as it happens: the TP rolls its log and tells its subscribers, the RDB clears, the WDB merges and signals the HDB and IDB, the IDB empties, and the HDB reloads once every shard has reported.</li>
+      </ul>
+      <p>To load it by hand, or remove it, from a q in CTRL:</p>
       <div class="code"><pre>q)f:"\\l ",getenv[`HOME],"/Code/tickerplant.ai/beat.q"
-q){h:hopen x; h f; hclose h} each 5010 5011 5020 5021    <span class="c">/ add 5013 5023 for the WDBs</span>
-q){h:hopen x; h".beat.stop[]"; hclose h} each 5010 5011 5020 5021   <span class="c">/ to remove it</span></pre></div>
+q)ps:5010 5011 5013 5015 5020 5021 5023 5025 5012
+q){h:hopen x; h f; hclose h} each ps
+q){h:hopen x; h".beat.stop[]"; hclose h} each ps    <span class="c">/ to remove it</span></pre></div>
       <details><summary>Show beat.q</summary>
-        <div class="code"><pre class="tall">/ beat.q: a status line every 10 s in this process&#x27;s own window, in the style of the WDB&#x27;s &quot;WDB flush&quot; line.
-/ Load it into a running process with an ABSOLUTE path (RDB, WDB, IDB and HDB have cd&#x27;d elsewhere):
+        <div class="code"><pre class="tall">/ beat.q: each process says, in its own window, what it does in the stack and who it just dealt with.
+/   On load:     one line on its role and its neighbours.
+/   Every so often: what came in, what went out and what it holds.
+/                TP 30 s, RDB 45 s, WDB 60 s, IDB 90 s, HDB 2 min. Change with .beat.iv:0D00:00:20.
+/   As it happens: end of day on the TP, RDB, WDB, IDB and HDB.
+/ The Warp CTRL tab pushes it into the running stack about 25 s after launch:
+/   q /Users/you/Code/tickerplant.ai/beat.q -push        / waits for each port, loads beat.q there, exits
+/ or load it into one process by hand, with an ABSOLUTE path (RDB, WDB, IDB and HDB have cd&#x27;d elsewhere):
 /   \l /Users/you/Code/tickerplant.ai/beat.q
-/ or into several at once from a q in CTRL (Run It 05).
-/ On a TP:  messages and rows per table since the last line, and per second; messages in today&#x27;s log and its
-/           size; bytes queued for subscribers.
-/ Elsewhere: rows that arrived since the last line, and per second; rows held now per table; the event-time
-/           window of trade held in memory; memory in use.
-/ It wraps the update function (.u.upd on a TP, upd elsewhere) to count, and chains onto the existing .z.ts,
-/ so the TP&#x27;s end-of-day check and the WDB&#x27;s flush keep running. Change the interval with .beat.iv:0D00:00:05.
-/ Undo with .beat.stop[]. If perf.q or a variant wraps the same function later, stop that one first.
+/ It wraps the functions it reports on and chains onto .z.ts. Each wrapper runs the original unchanged, and a
+/ failure in the reporting is trapped, so the process keeps working as before. Undo with .beat.stop[].
+/ A variant that replaces .z.ts (F+) or the WDB&#x27;s .wdb.flush timer stops the periodic WDB line.
 
-.beat.iv:0D00:00:10;
+/ ── -push: run as a script from CTRL, load this file into the stack, then exit ──────────────
+if[`push in key .Q.opt .z.x;
+  f:{$[&quot;/&quot;=first x; x; (first system&quot;pwd&quot;),&quot;/&quot;,x]} string .z.f;
+  ld:{[f;p] k:0; while[(k&lt;120) and null h:@[hopen;(`$&quot;::&quot;,string p;500);{0Ni}]; system&quot;sleep 0.5&quot;; k+:1];
+    if[null h; -1&quot;beat: nothing on &quot;,string[p],&quot;, skipped&quot;; :()];
+    r:@[h;&quot;\\l &quot;,f;{&quot;failed: &quot;,x}]; hclose h;
+    -1&quot;beat: loaded on &quot;,string[p],$[10h=type r;&quot; (&quot;,r,&quot;)&quot;;&quot;&quot;]};
+  ld[f] each 5010 5020 5011 5021 5013 5023 5015 5025 5012;   / TPs, RDBs, WDBs, IDBs, HDB
+  exit 0];
+
+/ ── who am I ──────────────────────────────────────────────────────────────────────────────
 .beat.names:5010 5011 5013 5015 5020 5021 5023 5025 5012 5030!`TP0`RDB0`WDB0`IDB0`TP1`RDB1`WDB1`IDB1`HDB`GW;
 .beat.me:{$[null p:.beat.names &quot;j&quot;$system&quot;p&quot;; `$&quot;p&quot;,string system&quot;p&quot;; p]}[];
-.beat.tp:`upd in key `.u;                              / a tickerplant: count at .u.upd
+.beat.sh:$[(last string .beat.me) in &quot;01&quot;; last string .beat.me; &quot;?&quot;];        / shard digit
+.beat.syms:$[&quot;0&quot;=.beat.sh; &quot;A-M&quot;; &quot;1&quot;=.beat.sh; &quot;N-Z&quot;; &quot;?&quot;];
+.beat.role:$[`upd in key `.u; `tp; `wdb in key `; `wdb; `rdb in key `; `rdb; `idb in key `; `idb;
+  `hdb in key `; $[`eodReload in key `.hdb; `hdb; `other]; `other];
+.beat.ivs:`tp`rdb`wdb`idb`hdb`other!0D00:00:30 0D00:00:45 0D00:01 0D00:01:30 0D00:02 0D00:01;
+.beat.iv:.beat.ivs .beat.role;
 
-/ rows in one update: a table (subscriber side), a list of columns, or one row of atoms (TP side)
-.beat.rc:{$[98=type x; count x; 0&gt;type first x; 1; count first x]};
-/ 1234567 -&gt; &quot;1,234,567&quot;
-.beat.f:{reverse &quot;,&quot; sv 3 cut reverse string x};
-.beat.reset:{.beat.m:0j; .beat.r:(`symbol$())!`long$(); .beat.t0:.z.p};
+/ ── helpers ───────────────────────────────────────────────────────────────────────────────
+.beat.f:{reverse &quot;,&quot; sv 3 cut reverse string x};                         / 1234567 -&gt; &quot;1,234,567&quot;
+.beat.kv:{&quot;, &quot; sv {string[x],&quot; &quot;,.beat.f y}&#x27;[key x;value x]};            / &quot;trade 1,234, bbo 56,789&quot;
+.beat.secs:{string[`long$x],&quot; s&quot;};
+.beat.ms:{string[`long$1e-6*&quot;j&quot;$.z.p-x],&quot; ms&quot;};
+.beat.mb:{.beat.f[`long$1e-6*.Q.w[]`used],&quot; MB in use&quot;};
+.beat.say:{m:string[.beat.me],&quot;: &quot;,x; $[`log in key `.; .log.info m; -1 string[.z.p],&quot; &quot;,m];};
+.beat.rc:{$[98=type x; count x; 0&gt;type first x; 1; count first x]};       / rows in one update
+.beat.dataT:{t where {`time in cols x} each t:(tables`.) except `metrics};  / trade, bbo
+.beat.dheld:{t!{count get x} each t:.beat.dataT[]};
+.beat.win:{$[(`trade in tables`.) and count trade; &quot;trade event time &quot;,(string`time$min trade`time),&quot; to &quot;,string`time$max trade`time; &quot;no trades held&quot;]};
+.beat.has:{$[null x; 0b; 100h&lt;=type @[get;x;0]]};
+/ run f[x] and report with post[before;x]; the original always runs, the reporting can fail quietly
+.beat.around:{[pre;post;f;x] b:@[pre;x;{()}]; v:f x; .[post;(b;x);{.beat.say &quot;beat: report failed: &quot;,x}]; v};
+
+/ counters for the current period
+.beat.reset:{.beat.m:0j; .beat.r:(`symbol$())!`long$(); .beat.c:(`symbol$())!`long$(); .beat.parts:`long$(); .beat.t0:.z.p};
+.beat.add:{[k;n] .beat.c[k]:n+0^.beat.c k;};
+.beat.n:{0^.beat.c x};
+if[not `cut in key `.beat; .beat.cut:0Nn];
 .beat.reset[];
-.beat.wrap:{[f;t;x] .beat.m+:1; .beat.r[t]:(.beat.rc x)+0^.beat.r t; f[t;x]};
-/ &quot;trade=1,234 (123/s), bbo=...&quot; for the rows counted since the last line
-.beat.rates:{[s] &quot;, &quot; sv {[s;t] string[t],&quot;=&quot;,.beat.f[.beat.r t],&quot; (&quot;,.beat.f[`long$(.beat.r t)%s],&quot;/s)&quot;}[s] each key .beat.r};
 
-.beat.lineTP:{[s]
-  v:&quot;j&quot;$sum each value .z.W;
-  &quot; &quot; sv (string .beat.me; &quot;msgs=&quot;,.beat.f[.beat.m],&quot; (&quot;,.beat.f[`long$.beat.m%s],&quot;/s)&quot;;
-    &quot;rows: &quot;,$[count .beat.r; .beat.rates s; &quot;none&quot;];
-    &quot;| log=&quot;,.beat.f[.u.i],&quot; msgs, &quot;,.beat.f[`long$1e-6*@[hcount;.u.L;0]],&quot;MB&quot;;
-    &quot;| queued=&quot;,.beat.f[sum v],&quot;B, max &quot;,.beat.f[max 0,v],&quot;B over &quot;,string[count v],&quot; handles&quot;)};
+/ ── wrappers ──────────────────────────────────────────────────────────────────────────────
+/ updates: count messages and rows per table
+.beat.wupd:{[f;t;x] .beat.m+:1; .beat.r[t]:(.beat.rc x)+0^.beat.r t; f[t;x]};
+/ RDB: a purge from the WDB
+.beat.wpurge:{[f;c] .beat.around[{sum value .beat.dheld[]};
+  {[b;c] .beat.add[`purges;1]; .beat.add[`dropped;b-sum value .beat.dheld[]]; .beat.cut:c};f;c]};
+/ IDB: a reload signal from the WDB, after each flush and at end of day
+.beat.wreload:{[f;x] .beat.around[{(sum value .beat.dheld[];count .idb.loaded)};
+  {[b;x] a:sum value .beat.dheld[]; .beat.add[`reloads;1];
+    .beat.add[`newparts;0|count[.idb.loaded]-b 1]; .beat.add[`added;0|a-b 0];
+    if[(b[0]&gt;0) and a=0;
+      .beat.say &quot;WDB&quot;,.beat.sh,&quot; says the day is written, and today/ is gone, so I dropped &quot;,.beat.f[b 0],
+        &quot; rows. The HDB serves them from now on; I start the new day empty.&quot;]};f;x]};
 
-.beat.lineDB:{[s]
-  ts:t where {`time in cols x} each t:tables`.;
-  w:$[(`trade in ts) and count trade; &quot;trade window &quot;,(string`time$min trade`time),&quot;-&quot;,string`time$max trade`time; &quot;trade window empty&quot;];
-  &quot; &quot; sv (string .beat.me; &quot;in=&quot;,.beat.f[sum .beat.r],&quot; rows (&quot;,.beat.f[`long$(sum .beat.r)%s],&quot;/s)&quot;;
-    &quot;| held: &quot;,&quot;, &quot; sv {string[x],&quot;=&quot;,.beat.f count get x} each ts;
-    &quot;| &quot;,w; &quot;| used=&quot;,.beat.f[`long$1e-6*.Q.w[]`used],&quot;MB&quot;)};
+/ ── end of day ────────────────────────────────────────────────────────────────────────────
+.beat.eodTP:{[f;x] .beat.around[{(.u.d;.u.i;@[hcount;.u.L;0];.u.L;.z.p;count distinct raze {x[;0]} each value .u.w)};
+  {[b;x] .beat.say &quot;end of day: closing &quot;,string[b 0],&quot; after &quot;,.beat.f[b 1],&quot; batches (&quot;,.beat.f[`long$1e-6*b 2],
+    &quot; MB in &quot;,(last &quot;/&quot; vs string b 3),&quot;). I sent end of day to my &quot;,string[b 5],&quot; subscribers, so RDB&quot;,.beat.sh,
+    &quot; clears and WDB&quot;,.beat.sh,&quot; writes the day to disk. Now logging &quot;,string[.u.d],&quot; to &quot;,(last &quot;/&quot; vs string .u.L),
+    &quot;. Took &quot;,.beat.ms[b 4],&quot;.&quot;};f;x]};
+.beat.eodRDB:{[f;x] .beat.around[{(.beat.dheld[];.z.p)};
+  {[b;d] .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,string[d],&quot;: I cleared &quot;,.beat.kv[b 0],
+    &quot; rows and start the new day empty. WDB&quot;,.beat.sh,&quot; writes the day to disk. Took &quot;,.beat.ms[b 1],&quot;.&quot;};f;x]};
+.beat.eodWDB:{[f;x] .beat.around[{(count @[key;.wdb.tmp;()];sum value .beat.dheld[];.z.p)};
+  {[b;d] dt:.beat.dataT[]; p:hsym`$&quot;./&quot;,string d;
+    n:dt!{[p;t] @[{count get x};` sv p,t,`sym;0N]}[p] each dt;
+    .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,string[d],&quot;: I merged &quot;,string[b 0],&quot; int-partitions and the &quot;,
+      .beat.f[b 1],&quot; rows still in memory into &quot;,(&quot;/&quot; sv -2#&quot;/&quot; vs first system&quot;cd&quot;),&quot;/&quot;,string[d],&quot;/ (&quot;,.beat.kv[n],
+      &quot; rows), deleted today/, then told the HDB to reload and IDB&quot;,.beat.sh,&quot; to empty. Took &quot;,.beat.ms[b 2],&quot;.&quot;};f;x]};
+.beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
+  {[b;x] if[.hdb.eodCount&gt;b 0;
+      :.beat.say &quot;a WDB says its day is written (&quot;,string[.hdb.eodCount],&quot; of &quot;,string[.hdb.shards],
+        &quot; shards). I wait for the rest before I reload.&quot;];
+    pv:.Q.pv; d:last pv; t:t where {`date in cols x} each t:tables`.;
+    .beat.say &quot;all &quot;,string[.hdb.shards],&quot; WDBs have written their day, so I reloaded. I now serve &quot;,string[count pv],
+      &quot; past days; the newest, &quot;,string[d],&quot;, has &quot;,.beat.kv[t!{[d;t] exec count i from t where date=d}[d] each t],
+      &quot; rows. Took &quot;,.beat.ms[b 1],&quot;.&quot;};f;x]};
 
-.beat.say:{$[`log in key `.; .log.info x; -1 string[.z.p],&quot; &quot;,x];};
-.beat.tick:{s:1e-9*&quot;j&quot;$.z.p-.beat.t0; .beat.say $[.beat.tp; .beat.lineTP s; .beat.lineDB s]; .beat.reset[]};
+/ ── the periodic lines ────────────────────────────────────────────────────────────────────
+.beat.lineTP:{[s] sub:count each .u.w; v:&quot;j&quot;$sum each value .z.W;
+  &quot;last &quot;,.beat.secs[s],&quot;: received &quot;,.beat.f[.beat.m],&quot; batches (&quot;,.beat.f[`long$.beat.m%s],&quot;/s)&quot;,
+  $[count .beat.r; &quot;: &quot;,.beat.kv[.beat.r],&quot; rows&quot;; &quot;&quot;],&quot;. I published each to my subscribers (&quot;,.beat.kv[sub],
+  &quot;), then logged it: &quot;,(last &quot;/&quot; vs string .u.L),&quot; holds &quot;,.beat.f[.u.i],&quot; batches, &quot;,
+  .beat.f[`long$1e-6*@[hcount;.u.L;0]],&quot; MB. &quot;,.beat.f[sum v],&quot; bytes waiting to go out over &quot;,string[count v],&quot; connections.&quot;};
 
-/ install: wrap the update function once, chain the timer, make sure a timer is running
-.beat.fn:$[.beat.tp; `.u.upd; `upd in key `.; `upd; `];
-if[not[null .beat.fn] and not `orig in key `.beat; .beat.orig:get .beat.fn; .beat.fn set .beat.wrap[.beat.orig]];
-if[not `prevts in key `.beat; .beat.prevts:@[get;`.z.ts;{{}}]; .beat.started:0=system&quot;t&quot;];
-.z.ts:{.beat.prevts x; if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
-if[0=system&quot;t&quot;; system&quot;t 1000&quot;];
+.beat.lineRDB:{[s]
+  &quot;last &quot;,.beat.secs[s],&quot;: received &quot;,.beat.f[sum .beat.r],&quot; rows from TP&quot;,.beat.sh,
+  $[count .beat.r; &quot; (&quot;,.beat.kv[.beat.r],&quot;)&quot;; &quot;&quot;],&quot;. &quot;,
+  $[p:.beat.n`purges;
+    &quot;WDB&quot;,.beat.sh,&quot; told me to purge &quot;,string[p],&quot; times, so I dropped &quot;,.beat.f[.beat.n`dropped],&quot; rows older than &quot;,
+      (string`time$.beat.cut),&quot;; IDB&quot;,.beat.sh,&quot; serves those now. &quot;;
+    &quot;No purge from WDB&quot;,.beat.sh,&quot; in that time. &quot;],
+  &quot;I hold &quot;,.beat.kv[.beat.dheld[]],&quot; (&quot;,.beat.win[],&quot;), &quot;,.beat.mb[],&quot;. Queries from the gateway or a console: &quot;,string[.beat.n`q],&quot;.&quot;};
 
-.beat.stop:{if[not null .beat.fn; .beat.fn set .beat.orig]; .z.ts:.beat.prevts; if[.beat.started; system&quot;t 0&quot;];
-  delete orig, prevts from `.beat; -1&quot;beat: stopped&quot;};
+.beat.lineWDB:{[s] k:.beat.n`flushes; ps:.beat.parts;
+  &quot;last &quot;,.beat.secs[s],&quot;: received &quot;,.beat.f[sum .beat.r],&quot; rows from TP&quot;,.beat.sh,&quot;. &quot;,
+  $[k;
+    &quot;I flushed &quot;,string[k],&quot; times, writing &quot;,.beat.f[.beat.n`written],&quot; rows older than the newest event minus &quot;,
+      string[.wdb.intv],&quot; min to today/&quot;,string[first ps],$[1&lt;count ps;&quot;-&quot;,string last ps;&quot;&quot;],&quot;/ (&quot;,
+      string[count @[key;.wdb.tmp;()]],&quot; int-partitions on disk). After each one I told RDB&quot;,.beat.sh,
+      &quot; to purge them and IDB&quot;,.beat.sh,&quot; to load them. &quot;;
+    &quot;Nothing was old enough to flush. &quot;],
+  &quot;I hold &quot;,.beat.f[sum value .beat.dheld[]],&quot; rows newer than &quot;,(string`time$.beat.cut),&quot;.&quot;};
 
--1&quot;beat: &quot;,string[.beat.me],&quot; a status line every &quot;,string[.beat.iv],&quot;, counting at &quot;,$[null .beat.fn;&quot;nothing&quot;;string .beat.fn];</pre></div>
+.beat.lineIDB:{[s]
+  &quot;last &quot;,.beat.secs[s],&quot;: WDB&quot;,.beat.sh,&quot; told me to reload &quot;,string[.beat.n`reloads],&quot; times; I loaded &quot;,
+  string[.beat.n`newparts],&quot; new int-partitions (&quot;,.beat.f[.beat.n`added],&quot; rows). I serve today&#x27;s flushed rows from &quot;,
+  string[count .idb.loaded],&quot; int-partitions: &quot;,.beat.kv[.beat.dheld[]],&quot; (&quot;,.beat.win[],&quot;), &quot;,.beat.mb[],
+  &quot;. Queries from the gateway or a console: &quot;,string[.beat.n`q],&quot;.&quot;};
+
+.beat.lineHDB:{[s] pv:@[get;`.Q.pv;()];
+  $[count pv;
+    &quot;I serve &quot;,string[count pv],&quot; past days (&quot;,string[first pv],$[1&lt;count pv;&quot; to &quot;,string last pv;&quot;&quot;],&quot;) from the &quot;,
+      string[count @[get;`.Q.pd;()]],&quot; segments in par.txt. &quot;;
+    &quot;No past days yet: the first end of day will write one. &quot;],
+  &quot;Last &quot;,.beat.secs[s],&quot;: &quot;,string[.beat.n`q],&quot; queries from the gateway or a console. Next reload when both WDBs have written their day.&quot;};
+
+.beat.lines:`tp`rdb`wdb`idb`hdb!(.beat.lineTP;.beat.lineRDB;.beat.lineWDB;.beat.lineIDB;.beat.lineHDB);
+.beat.tick:{s:1e-9*&quot;j&quot;$.z.p-.beat.t0; .beat.say .beat.lines[.beat.role] s; .beat.reset[]};
+
+/ WDB: its timer is the flush, so measure around it
+.beat.cutNow:{dt:.beat.dataT[]; dt@:where 0&lt;count each value each dt;
+  $[count dt; (max raze {value[x]`time} each dt)-.wdb.intv*0D00:01; 0Nn]};
+.beat.wdbTs:{b:@[{(sum value .beat.dheld[];.wdb.i;.beat.cutNow[])};::;{()}];
+  .beat.prevts x;
+  @[{[b] w:b[0]-sum value .beat.dheld[]; if[w&gt;0; .beat.add[`flushes;1]; .beat.add[`written;w]; .beat.parts,:b 1; .beat.cut:b 2]};b;{}];
+  if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
+.beat.genTs:{.beat.prevts x; if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
+
+/ ── install, once ─────────────────────────────────────────────────────────────────────────
+.beat.R:.beat.role;      / not a bare global: never touch the process&#x27;s own names
+.beat.fn:`upd`eod`x!(
+  $[`tp=.beat.R; `.u.upd; .beat.R in `rdb`wdb; `upd; `];
+  $[`tp=.beat.R; `.u.endofday; .beat.R in `rdb`wdb; `.u.end; `hdb=.beat.R; `.hdb.eodReload; `];
+  $[`rdb=.beat.R; `.rdb.purge; `idb=.beat.R; `.idb.reload; `]);
+.beat.fn:{$[.beat.has x; x; `]} each .beat.fn;
+.beat.wr:`upd`eod`x!(.beat.wupd;
+  $[`tp=.beat.R; .beat.eodTP; `rdb=.beat.R; .beat.eodRDB; `wdb=.beat.R; .beat.eodWDB; .beat.eodHDB];
+  $[`rdb=.beat.R; .beat.wpurge; .beat.wreload]);
+/ queries: count synchronous requests (the gateway&#x27;s lambdas, or a console&#x27;s), then answer them as before
+if[(.beat.R in `rdb`idb`hdb) and not `pg in key `.beat;
+  .beat.pg:@[get;`.z.pg;{value}]; .z.pg:{.beat.add[`q;1]; .beat.pg x}];
+if[not `o in key `.beat; .beat.o:(`symbol$())!()];
+{if[not[null .beat.fn x] and not x in key .beat.o; .beat.o[x]:get .beat.fn x; (.beat.fn x) set .beat.wr[x][.beat.o x]]} each key .beat.fn;
+if[(.beat.R in key .beat.lines) and not `prevts in key `.beat;
+  .beat.prevts:@[get;`.z.ts;{{}}]; .beat.started:0=system&quot;t&quot;;
+  .z.ts:$[`wdb=.beat.R; .beat.wdbTs; .beat.genTs];
+  if[0=system&quot;t&quot;; system&quot;t 1000&quot;]];
+
+.beat.stop:{
+  {(.beat.fn x) set .beat.o x} each key .beat.o; .beat.o:(`symbol$())!();
+  if[`prevts in key `.beat; .z.ts:.beat.prevts; if[.beat.started; system&quot;t 0&quot;]; delete prevts from `.beat];
+  if[`pg in key `.beat; $[.beat.pg~value; system&quot;x .z.pg&quot;; .z.pg:.beat.pg]; delete pg from `.beat];
+  -1&quot;beat: stopped&quot;};
+
+/ ── say hello ─────────────────────────────────────────────────────────────────────────────
+.beat.say $[
+  `tp=.beat.R;  &quot;I am shard &quot;,.beat.sh,&quot;&#x27;s tickerplant (&quot;,.beat.syms,&quot;). I take batches from the feed, publish each one to my subscribers (RDB&quot;,.beat.sh,&quot; and WDB&quot;,.beat.sh,&quot;, plus any client that subscribes), then append it to my log. At end of day I tell every subscriber and roll to a new log.&quot;;
+  `rdb=.beat.R; &quot;I subscribe to TP&quot;,.beat.sh,&quot; and keep shard &quot;,.beat.sh,&quot;&#x27;s newest rows in memory for fast queries. After each flush WDB&quot;,.beat.sh,&quot; tells me to purge what it wrote to disk, which IDB&quot;,.beat.sh,&quot; then serves. At end of day TP&quot;,.beat.sh,&quot; tells me to clear everything.&quot;;
+  `wdb=.beat.R; &quot;I subscribe to TP&quot;,.beat.sh,&quot;. Every &quot;,string[.wdb.flushMs div 1000],&quot; s I write rows older than the newest event minus &quot;,string[.wdb.intv],&quot; min to today/&lt;n&gt;/, then tell RDB&quot;,.beat.sh,&quot; to purge them and IDB&quot;,.beat.sh,&quot; to load them. At end of day I merge today/ into a date partition and tell the HDB to reload.&quot;;
+  `idb=.beat.R; &quot;I serve shard &quot;,.beat.sh,&quot;&#x27;s rows written to disk today. Each time WDB&quot;,.beat.sh,&quot; writes a new today/&lt;n&gt;/, it tells me and I load it. The gateway asks me for anything older than RDB&quot;,.beat.sh,&quot; holds. At end of day today/ is merged away and I empty.&quot;;
+  `hdb=.beat.R; &quot;I serve every past day from both segments listed in par.txt. At end of day each WDB tells me when its date partition is written; when all have, I reload.&quot;;
+  &quot;beat.q has nothing to report for this process.&quot;],
+  $[.beat.R in key .beat.lines; &quot; A summary every &quot;,.beat.secs[1e-9*&quot;j&quot;$.beat.iv],&quot;.&quot;; &quot;&quot;];</pre></div>
       </details>
     </div>
     <div class="step" id="step-06"><h3><span class="n">06</span>Query the Gateway</h3>
