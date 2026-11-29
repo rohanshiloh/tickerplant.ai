@@ -1,0 +1,83 @@
+---
+# Warp launch configuration: KX sharded tickerplant, one process per tab.
+# Install: cp sharded-tp.yaml ~/.warp/launch_configurations/
+#          sed -i '' "s#/Users/you#$HOME#" ~/.warp/launch_configurations/sharded-tp.yaml   (your home folder in every cwd)
+# Run:     Command Palette → "Launch Configuration" → Sharded TP
+# Run the cleanup step in a normal terminal FIRST. Never clean up from inside this config:
+# down.sh kills q on 5010-5030 and deletes TP logs, which races the tabs starting up.
+# The sleeps keep the original up-sharded.sh start order.
+name: Sharded TP
+windows:
+  - tabs:
+      - title: CTRL
+        color: green
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: ctrl_title(){ printf "\033]0;CTRL\007"; }; precmd_functions+=(ctrl_title); ctrl_title; echo "Control tab. Run the cleanup step (03) BEFORE launching; stop with step 07, which stops only this folder's feed"; sleep 25 && q /Users/you/Code/tickerplant.ai/beat.q -push -q
+      - title: TP0
+        color: blue
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;TP0\007"; sleep 3 && q tick/tick.q sym data/segment0 -p 5010
+      - title: IDB0
+        color: blue
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;IDB0\007"; sleep 5 && q sharded/idb.q -p 5015 -idbdir $PWD/data/segment0/sym -hdbdir $PWD/data/hdb
+      - title: RDB0
+        color: blue
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;RDB0\007"; sleep 7 && q sharded/rdb.q localhost:5010 localhost:5012 -p 5011 -name rdb0 -maxmb 3000
+      - title: WDB0
+        color: blue
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;WDB0\007"; sleep 9 && q sharded/wdb.q localhost:5010 localhost:5012 -p 5013 -hdbdir $PWD/data/hdb -eoi 5 -idb localhost:5015 -rdb localhost:5011
+      - title: TP1
+        color: magenta
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;TP1\007"; sleep 3 && q tick/tick.q sym data/segment1 -p 5020
+      - title: IDB1
+        color: magenta
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;IDB1\007"; sleep 5 && q sharded/idb.q -p 5025 -idbdir $PWD/data/segment1/sym -hdbdir $PWD/data/hdb
+      - title: RDB1
+        color: magenta
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;RDB1\007"; sleep 7 && q sharded/rdb.q localhost:5020 localhost:5012 -p 5021 -name rdb1 -maxmb 3000
+      - title: WDB1
+        color: magenta
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;WDB1\007"; sleep 9 && q sharded/wdb.q localhost:5020 localhost:5012 -p 5023 -hdbdir $PWD/data/hdb -eoi 5 -idb localhost:5025 -rdb localhost:5021
+      - title: HDB
+        color: cyan
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;HDB\007"; sleep 11 && q tick/hdb.q data/hdb -p 5012 -shards 2
+      - title: GW
+        color: cyan
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;GW\007"; sleep 13 && q sharded/shardedgw.q -rdb0 :localhost:5011 -rdb1 :localhost:5021 -idb0 :localhost:5015 -idb1 :localhost:5025 -hdb :localhost:5012 -p 5030
+      - title: FEED
+        color: yellow
+        layout:
+          cwd: /Users/you/Code/blueprints-scalable-ingestion
+          commands:
+            - exec: printf "\033]0;FEED\007"; sleep 16 && q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50

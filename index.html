@@ -654,7 +654,8 @@ echo '@[{use x; -1 "log OK"};`kx.log;{-2 "FAIL: ",x}]; exit 0' | command q -q</p
 mkdir -p ~/.kx/mod/kx &amp;&amp; cp ~/Code/logging/log.q ~/Code/printf/printf.q ~/.kx/mod/kx/</pre></div>
     </div>
     <div class="step" id="step-02"><h3><span class="n">02</span>Clone</h3>
-      <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/blueprints-scalable-ingestion.git</pre></div>
+      <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/blueprints-scalable-ingestion.git
+cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git   <span class="c"># this runbook's repo: the Warp yaml, beat.q, dump.q, perf.q</span></pre></div>
     </div>
     <div class="step" id="step-03"><h3><span class="n">03</span>Clean Up Before Every Launch</h3>
       <p>Run this from a normal terminal. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>.</p>
@@ -665,12 +666,13 @@ mkdir -p logs data/hdb data/segment0/sym data/segment1/sym
 rm -rf data/segment{0,1}/sym/today
 find data/segment0 data/segment1 -maxdepth 1 -name 'sym20*' -delete   <span class="c"># old TP logs; find, because zsh stops on a pattern that matches nothing</span>
 <span class="c"># to start from no history at all, also delete every past date and the sym file:</span>
-<span class="c"># find data/segment0/sym data/segment1/sym -maxdepth 1 -name '20*' -exec rm -rf {} +; rm -f data/hdb/sym</span></pre></div>
+<span class="c"># find data/segment0/sym data/segment1/sym -maxdepth 1 -name '20*' -exec rm -rf {} +; rm -f data/hdb/sym</span>
+du -sh data data/segment0/* data/segment1/* data/hdb 2&gt;/dev/null; df -h .   <span class="c"># what's left on disk, and how much room the run has</span></pre></div>
     </div>
     <div class="step" id="step-04"><h3><span class="n">04</span>Start, One Process per Tab</h3>
       <p>Install the launch configuration once, then open <b>Launch Configuration → Sharded TP</b> from Warp's Command Palette. You get 12 tabs: <code>CTRL</code>, then <code>TP0</code> <code>IDB0</code> <code>RDB0</code> <code>WDB0</code>, <code>TP1</code> <code>IDB1</code> <code>RDB1</code> <code>WDB1</code>, <code>HDB</code>, <code>GW</code> and <code>FEED</code>.</p>
       <div class="code"><pre>mkdir -p ~/.warp/launch_configurations
-cp ~/Downloads/sharded-tp.yaml ~/.warp/launch_configurations/
+cp ~/Code/tickerplant.ai/sharded-tp.yaml ~/.warp/launch_configurations/
 sed -i &#x27;&#x27; &quot;s#/Users/you#$HOME#&quot; ~/.warp/launch_configurations/sharded-tp.yaml   <span class="c"># point every tab at your home folder</span></pre></div>
       <details><summary>Show sharded-tp.yaml</summary>
         <div class="code"><pre class="tall">---
