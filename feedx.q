@@ -1,6 +1,6 @@
 / feedx.q: the blueprint's synthetic feed, with a switch for its batch_sent metrics.
 / Run it from the blueprint checkout in place of feeds/datagen_feed.q, with the same flags plus -metrics:
-/   q ~/Code/tickerplant.ai/feedx.q -metrics 0 -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50
+/   q ~/Code/tickerplant.ai/feedx.q -metrics 0 -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 500 -trades 25
 /   -metrics 1  every batch is measured, as the blueprint ships (the default)
 /   -metrics N  one batch in N: .gw.transitLag is a sample of the same lags; .gw.throughput counts only those batches
 /   -metrics 0  none: no metrics messages at all, so count throughput with beat.q or perf.q instead

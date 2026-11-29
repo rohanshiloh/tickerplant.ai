@@ -80,4 +80,4 @@ windows:
         layout:
           cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
-            - exec: printf "\033]0;FEED\007"; sleep 16 && q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50
+            - exec: printf "\033]0;FEED\007"; sleep 16 && q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 500 -trades 25

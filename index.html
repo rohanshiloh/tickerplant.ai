@@ -220,7 +220,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div class="meta">KDB-X Community Edition<br>~/Code/blueprints-scalable-ingestion<br><a href="https://github.com/KxSystems/blueprints-scalable-ingestion">github.com/KxSystems/blueprints-scalable-ingestion</a></div>
 </header>
 
-<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic feed offers about 105K rows a second (1,000 quotes and 50 trades per event-second, replayed 100× faster than real time; <a href="#step-00">step 00</a> sets the rate); what actually arrives can be lower, and <a href="#perf-collector">P1</a> measures it. Each process runs in its own Warp tab.</p>
+<p class="abstract">Two independent kdb+ tick chains split the symbol universe, A–M on shard 0 and N–Z on shard 1. Each shard runs its own tickerplant, an in-memory RDB, and a WDB that flushes older rows to disk for an IDB to serve. A shared segmented HDB and a symbol-routing gateway sit on top. A synthetic feed offers about 53K rows a second (500 quotes and 25 trades per event-second, replayed 100× faster than real time; <a href="#step-00">step 00</a> sets the rate); what actually arrives can be lower, and <a href="#perf-collector">P1</a> measures it. Each process runs in its own Warp tab.</p>
 <p class="notice">Commands that start, stop and inspect the blueprint come from its repo. Code written for this runbook is tagged <span class="tag tun">untested</span> until it has been run end to end, so expect small fixes there.</p>
 
 <nav class="toc" aria-label="Contents">
@@ -626,22 +626,22 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div class="cols">
   <div class="col">
     <div class="step" id="step-00"><h3><span class="n">00</span>Choose the Data Rate</h3>
-      <p>The feed takes three flags. <code>-bbo</code> and <code>-trades</code> are rows per second of event time, so they set how big a simulated day is. <code>-speedup</code> is how many event seconds pass each wall second, so it sets how fast that day arrives. This runbook uses <code>-bbo 1000 -trades 50 -speedup 100</code>.</p>
+      <p>The feed takes three flags. <code>-bbo</code> and <code>-trades</code> are rows per second of event time, so they set how big a simulated day is. <code>-speedup</code> is how many event seconds pass each wall second, so it sets how fast that day arrives. This runbook uses <code>-bbo 500 -trades 25 -speedup 100</code>.</p>
       <p class="warn"><b>Watch the disk.</b> While the day runs, every row is written twice: once to its TP's log and once to <code>today/</code>. End of day writes it a third time, into the date partition, before <code>today/</code> is deleted. The TP logs and the dates stay until you delete them (step 03), and the feed starts a new day every few minutes until you stop it (step 07).</p>
       <div class="tbl"><table>
         <thead><tr><th>Flags</th><th>Rows a second</th><th>Disk a minute</th><th>One day, per copy</th><th>A day lasts</th></tr></thead>
         <tbody>
           <tr><td><code>-bbo 5000 -trades 250 -speedup 100</code></td><td class="p">525K</td><td class="p">~4.2 GB</td><td class="p">~8.1 GB</td><td>~4 min</td></tr>
-          <tr><td><code>-bbo 1000 -trades 50 -speedup 100</code> (this runbook)</td><td class="p">105K</td><td class="p">~0.8 GB</td><td class="p">~1.6 GB</td><td>~4 min</td></tr>
-          <tr><td><code>-bbo 500 -trades 25 -speedup 100</code></td><td class="p">53K</td><td class="p">~0.4 GB</td><td class="p">~0.8 GB</td><td>~4 min</td></tr>
+          <tr><td><code>-bbo 1000 -trades 50 -speedup 100</code></td><td class="p">105K</td><td class="p">~0.8 GB</td><td class="p">~1.6 GB</td><td>~4 min</td></tr>
+          <tr><td><code>-bbo 500 -trades 25 -speedup 100</code> (this runbook)</td><td class="p">53K</td><td class="p">~0.4 GB</td><td class="p">~0.8 GB</td><td>~4 min</td></tr>
           <tr><td><code>-bbo 1000 -trades 50 -speedup 20</code></td><td class="p">21K</td><td class="p">~0.17 GB</td><td class="p">~1.6 GB</td><td>~20 min</td></tr>
         </tbody></table></div>
       <p>The figures are estimates, at about 66 bytes a row (<a href="#ref-tuning-the-load">Tuning the Load</a>). Disk a minute counts the log and <code>today/</code> together. Lower <code>-bbo</code> to use less disk; lower <code>-speedup</code> to slow everything down, including how often end of day comes round. Set the flags before step 04.</p>
       <p><b>Days are simulated.</b> The feed ends each day itself at 16:00 event time, about every 4 minutes at <code>-speedup 100</code>. Each end of day moves the TPs' date on by one and starts new log files <code>sym&lt;date&gt;</code>, whatever the real date is, and the HDB gets a date partition the same way (<a href="#lab-e">Lab E</a>). So a 10-minute run leaves three logs per shard: two full days and a third cut short when you stopped, and partitions run ahead of the calendar.</p>
       <div class="code"><pre><span class="c"># Warp: rewrite the FEED line in the installed launch configuration (pick your own values)</span>
-sed -i '' -E 's/-speedup [0-9]+ -bbo [0-9]+ -trades [0-9]+/-speedup 100 -bbo 1000 -trades 50/' ~/.warp/launch_configurations/sharded-tp.yaml
+sed -i '' -E 's/-speedup [0-9]+ -bbo [0-9]+ -trades [0-9]+/-speedup 100 -bbo 500 -trades 25/' ~/.warp/launch_configurations/sharded-tp.yaml
 <span class="c"># without Warp: the same three flags on the feed line in step 04b, or for the repo's own script:</span>
-BBO=1000 TRADES=50 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh
+BBO=500 TRADES=25 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh
 <span class="c"># while it runs, from the repo</span>
 df -h . ; du -sh data</pre></div>
     </div>
@@ -759,12 +759,12 @@ windows:
         layout:
           cwd: /Users/you/Code/blueprints-scalable-ingestion
           commands:
-            - exec: printf &quot;\033]0;FEED\007&quot;; sleep 16 &amp;&amp; q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50
+            - exec: printf &quot;\033]0;FEED\007&quot;; sleep 16 &amp;&amp; q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 500 -trades 25
 </pre></div>
       </details>
     </div>
     <div class="step" id="step-04b"><h3><span class="n">04b</span>Or Start Without Warp</h3>
-      <p>The repo's one-shot script does everything: <code>BBO=1000 TRADES=50 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh</code>. To start each process yourself, run the cleanup step, then paste this block. It starts every process in the background, in the same order, with each one logging to <code>logs/</code>. To run a process in the foreground instead, give it its own terminal and drop its <code>&lt;/dev/null &gt;… 2&gt;&amp;1 &amp;</code>.</p>
+      <p>The repo's one-shot script does everything: <code>BBO=500 TRADES=25 SPEEDUP=100 DASHBOARD=0 ./up-sharded.sh</code>. To start each process yourself, run the cleanup step, then paste this block. It starts every process in the background, in the same order, with each one logging to <code>logs/</code>. To run a process in the foreground instead, give it its own terminal and drop its <code>&lt;/dev/null &gt;… 2&gt;&amp;1 &amp;</code>.</p>
       <div class="code"><pre class="tall">cd ~/Code/blueprints-scalable-ingestion; D=$PWD
 <span class="c"># shard 0 (A–M)</span>
 q tick/tick.q sym data/segment0 -p 5010 &lt;/dev/null &gt;logs/tp0.log 2&gt;&amp;1 &amp; sleep 2
@@ -779,7 +779,7 @@ q sharded/wdb.q localhost:5020 localhost:5012 -p 5023 -hdbdir $D/data/hdb -eoi 5
 <span class="c"># shared HDB + gateway, then the feed</span>
 q tick/hdb.q data/hdb -p 5012 -shards 2 &lt;/dev/null &gt;logs/hdb.log 2&gt;&amp;1 &amp; sleep 2
 q sharded/shardedgw.q -rdb0 :localhost:5011 -rdb1 :localhost:5021 -idb0 :localhost:5015 -idb1 :localhost:5025 -hdb :localhost:5012 -p 5030 &lt;/dev/null &gt;logs/gw.log 2&gt;&amp;1 &amp; sleep 2
-q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50 &lt;/dev/null &gt;logs/feed.log 2&gt;&amp;1 &amp;
+q feeds/datagen_feed.q -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 500 -trades 25 &lt;/dev/null &gt;logs/feed.log 2&gt;&amp;1 &amp;
 tail -f logs/wdb0.log</pre></div>
     </div>
   </div>
@@ -1363,7 +1363,7 @@ q).wdb.sigRDB:.wdb.sigRDB0</pre></div>
       <p><code>metrics/met.q</code> wraps the RDB's <code>upd</code>. Before every bbo or trade insert, it compares used heap (<code>first system"w"</code>) with <code>.met.maxBytes</code>, which is <code>-maxmb</code> × 10⁶. At the cap it drops the batch and logs once: lower BBO/SPEEDUP, or use sharded mode. The RDB stays alive and queryable instead of growing until the OS kills it.</p>
       <p>The cap only affects the RDB. The WDB is a separate subscriber, so in sharded mode the dropped rows still reach disk, the IDB and the HDB. The TP log also still has them, so restarting the RDB replays them.</p>
       <p class="notice">Basic mode has no writedown, so its RDB holds the whole day and has to hit the cap eventually. In sharded mode the WDB purge should keep each RDB to a small fraction of that, far below 3000 MB; P1&#x27;s memory column shows what yours actually holds. That's the bottleneck the blueprint was built to demonstrate.</p>
-      <p class="notice"><b>Measured here:</b> with RDB0&#x27;s cap set to half its heap, <code>.met.memWarned</code> turned <code>1b</code>, and over the next 10 s RDB0 took in 14,092 of 60,196 bbo rows a second and 702 of 3,019 trades, about a quarter. RDB1, uncapped, took in all 39,904. Putting the cap back resumed ingestion.</p>
+      <p class="notice"><b>Measured here</b>, at <code>-bbo 1000 -trades 50</code>: with RDB0&#x27;s cap set to half its heap, <code>.met.memWarned</code> turned <code>1b</code>, and over the next 10 s RDB0 took in 14,092 of 60,196 bbo rows a second and 702 of 3,019 trades, about a quarter. RDB1, uncapped, took in all 39,904. Putting the cap back resumed ingestion.</p>
       <p class="vlink">Variant <a href="#lab-hplus">H+</a> adds the hard limits: <code>-w</code>, <code>-T</code> and <code>-g</code>.</p>
     </div>
     <div class="cmds">
@@ -1430,8 +1430,8 @@ q)hclose h; hdel L</pre></div>
       <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span><span class="tag tok">run</span></div>
       <p>A CEP that needs every symbol, such as a market-wide VWAP board, has to subscribe to <b>both</b> tickerplants. That's the consumer-side cost of sharding.</p>
       <p>The second half shows why stacks add a chained TP. If a subscriber stops reading, the TP keeps writing to its socket and the backlog builds up in TP memory, visible in <code>.z.W</code>.</p>
-      <p class="notice">This lab only subscribes to <code>trade</code> (about 5K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
-      <p class="notice"><b>Measured here:</b> after 2 s the CEP held VWAPs for 6,909 symbols across both shards, A to Z. Left unread for 20 s, its handle on TP0 queued 3.5 MB in <code>.z.W</code>; one read drained it to 0.</p>
+      <p class="notice">This lab only subscribes to <code>trade</code> (about 2.5K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
+      <p class="notice"><b>Measured here</b>, at <code>-bbo 1000 -trades 50</code>: after 2 s the CEP held VWAPs for 6,909 symbols across both shards, A to Z. Left unread for 20 s, its handle on TP0 queued 3.5 MB in <code>.z.W</code>; one read drained it to 0.</p>
       <p class="vlink">Variant <a href="#lab-jplus">J+</a> lets this CEP recover after a restart from the IDB and RDB instead of the log.</p>
     </div>
     <div class="cmds">
@@ -3306,15 +3306,15 @@ q)select from trade where int=sym?`AAPL
       <div class="tbl"><table>
         <thead><tr><th>Knob</th><th>Meaning</th><th>Repo default</th><th>This runbook</th></tr></thead>
         <tbody>
-          <tr><td><code>BBO</code></td><td>bbo rows per event-second</td><td class="p">100000</td><td class="p">1000</td></tr>
-          <tr><td><code>TRADES</code></td><td>trade rows per event-second</td><td class="p">5000</td><td class="p">50</td></tr>
+          <tr><td><code>BBO</code></td><td>bbo rows per event-second</td><td class="p">100000</td><td class="p">500</td></tr>
+          <tr><td><code>TRADES</code></td><td>trade rows per event-second</td><td class="p">5000</td><td class="p">25</td></tr>
           <tr><td><code>SPEEDUP</code></td><td>simulated clock vs wall clock</td><td class="p">100</td><td class="p">100</td></tr>
           <tr><td><code>RDB_MAXMB</code></td><td>soft RDB cap in MB</td><td class="p">8000 / 3000</td><td class="p">3000</td></tr>
         </tbody></table></div>
-      <p><b>Offered load</b> is roughly (BBO + TRADES) × SPEEDUP rows/sec, so (1000 + 50) × 100 gives about 105K/s, of which 100K is quotes.</p>
-      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 1.5 GB at <code>BBO=1000</code>, 8 GB at 5000 and 46 GB at 30000 (decimal GB, quotes only; trades add about 5%). <code>SPEEDUP</code> changes only the pace, not the size.</p>
+      <p><b>Offered load</b> is roughly (BBO + TRADES) × SPEEDUP rows/sec, so (500 + 25) × 100 gives about 53K/s, of which 50K is quotes.</p>
+      <p><b>IDB size for a full day</b> is roughly BBO × 23,400 event-seconds × 66 bytes. That's about 0.8 GB at <code>BBO=500</code>, 1.5 GB at 1000, 8 GB at 5000 and 46 GB at 30000 (decimal GB, quotes only; trades add about 5%). <code>SPEEDUP</code> changes only the pace, not the size.</p>
       <p>The repo's dashboard demo load is <code>BBO=30000 TRADES=1500 SPEEDUP=100</code>, about 3.1M rows/s. It's a short stress burst: watch for a minute or two, then stop.</p>
-      <p>The Warp config and the 04b block pass <code>-bbo 1000 -trades 50 -speedup 100</code> directly on the FEED line. To change the load, edit those values there (<a href="#step-00">step 00</a> has a one-line edit for the Warp config); the environment variables only affect <code>up-*.sh</code>.</p>
+      <p>The Warp config and the 04b block pass <code>-bbo 500 -trades 25 -speedup 100</code> directly on the FEED line. To change the load, edit those values there (<a href="#step-00">step 00</a> has a one-line edit for the Warp config); the environment variables only affect <code>up-*.sh</code>.</p>
     </div>
 
     <div class="step" id="ref-community-edition-limits"><h3>Community Edition Limits</h3>
@@ -3372,11 +3372,11 @@ q)select from trade where int=sym?`AAPL
       <div class="code"><pre>q)gw(`.gw.transitLag;"n"$.z.p-0D00:01)      <span class="c">/ n, avg/p50/p95/max µs per shard, table</span>
 q)gw(`.gw.throughput;0D00:00:15)            <span class="c">/ sent vs arrived rows/s</span>
 q)r0:hopen 5011; r0"select count i by metric from metrics"</pre></div>
-      <p><b>The measuring adds load.</b> Every data batch brings two one-row messages through the TP with it: <code>batch_sent</code> from the feed and <code>batch_arrived</code> from the RDB. In this run they were 2 of every 3 messages on TP0 (12,400 of 18,600 in 31 s), though under 1% of its rows. A TP&#x27;s cost is mostly per message, so near its limit they take headroom you&#x27;d want for data, every batch waits behind its own <code>batch_sent</code>, and they make up 2/3 of each TP log. At this run&#x27;s load TP0 used about 5% CPU with nothing queued, and lag stayed at about 350 µs p50, 600 µs p95 and 9 ms worst.</p>
+      <p><b>The measuring adds load.</b> Every data batch brings two one-row messages through the TP with it: <code>batch_sent</code> from the feed and <code>batch_arrived</code> from the RDB. In a run at <code>-bbo 1000 -trades 50</code> they were 2 of every 3 messages on TP0 (12,400 of 18,600 in 31 s), though under 1% of its rows. A TP&#x27;s cost is mostly per message, so near its limit they take headroom you&#x27;d want for data, every batch waits behind its own <code>batch_sent</code>, and they make up 2/3 of each TP log. At that load TP0 used about 5% CPU with nothing queued, and lag stayed at about 350 µs p50, 600 µs p95 and 9 ms worst.</p>
       <p><b>Turning it down.</b> The feed has no switch, so <code>feedx.q</code>, in this runbook&#x27;s repo, starts the same feed with one. <code>-metrics 1</code> measures every batch, as shipped; <code>-metrics N</code> measures one in N; <code>-metrics 0</code> sends no metrics at all. With N above 1, <code>.gw.transitLag</code> is a sample of the same lags, but <code>.gw.throughput</code> counts only the sampled batches, so multiply its rows by N. With 0, count throughput at the TP instead, with <code>beat.q</code> or P1&#x27;s <code>perf.q</code>, which add no messages. To benchmark, run once with <code>-metrics 0</code> for the ceiling and once sampled for lag.</p>
       <div class="where"><span class="tag tun">untested</span></div>
       <div class="code"><pre><span class="c"># FEED tab, in place of its usual line: the same flags, plus -metrics</span>
-q ~/Code/tickerplant.ai/feedx.q -metrics 0 -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50</pre></div>
+q ~/Code/tickerplant.ai/feedx.q -metrics 0 -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 500 -trades 25</pre></div>
     </div>
 
     <div class="step" id="ref-running-on-kdb-4-1"><h3>Running on kdb+ 4.1</h3>
