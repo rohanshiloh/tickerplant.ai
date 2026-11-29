@@ -68,11 +68,11 @@ dmpChk0:{[t;w]
   w2:dmpIds[w;mx];                                   / the WDB again, now the replay has given it time to catch up
   wu:`u#distinct ids; lu:`u#distinct lo; w2u:`u#distinct w2;
   miss:lo where not lo in wu; xtra:wu where not wu in lu; tail:hi where not hi in w2u;
-  dups:{$[count[x]>count distinct x; 5#where 1<count each group x; `long$()]};
+  dups:{$[count[x]>count distinct x; 5 sublist where 1<count each group x; `long$()]};   / sublist, not #: # pads with nulls
   (`log`wdbMaxId`logTrades`inWdb`missing`extra`dupInWdb`dupInLog`logAfterMax`tailMissing,
    `someMissing`someExtra`someDupInWdb`someDupInLog`someTailMissing)!(
     lg; mx; count lo; count ids; count miss; count xtra; count[ids]-count wu; count[lo]-count lu;
-    count hi; count tail; 5#miss; 5#xtra; dups ids; dups lo; 5#tail)};
+    count hi; count tail; 5 sublist miss; 5 sublist xtra; dups ids; dups lo; 5 sublist tail)};
 
 / put back each setting the dumps change, from the original stashed on its process, then delete the stash and
 / J+'s .u.ix and .u.maxId. Each entry says which ones it found (1b = was changed, now restored). Safe to run twice.
@@ -261,7 +261,8 @@ tpQueries:(
   "count row[tm;`AAPL]";
   "neg[t0](`.u.upd;`trade;row[tm;`AAPL])";
   "neg[t1](`.u.upd;`trade;row[tm;`AAPL])";
-  "system\"sleep 1\"";
+  "/ inside a running function an async send waits in this process until the handle is flushed; at a console it goes at once";
+  "neg[t0][]; neg[t1][]; system\"sleep 1\"";
   "(r0;r1)@\\:\"select time,sym,price from trade where price=999.99e\"";
   "gw(`.gw.tradeStats;`AAPL)";
   "first gw(`.gw.route;`AAPL)";
@@ -381,7 +382,8 @@ tpEodQueries:(
   "h\"select n:count i by date from trade\"";
   "(i0;w)@\\:\"count trade\"";
   "w\".wdb.i\"";
-  "neg[t0]\".u.endofday[]\"; neg[t1]\".u.endofday[]\"";
+  "/ the flush sends the end of day now, not when this function next goes idle (see Lab K in tpDump)";
+  "neg[t0]\".u.endofday[]\"; neg[t1]\".u.endofday[]\"; neg[t0][]; neg[t1][]";
   "k:0";
   "\\t while[(k<120) and not d0<h\"@[{last .Q.pv};::;0Nd]\"; system\"sleep 1\"; k+:1]";
   "k";

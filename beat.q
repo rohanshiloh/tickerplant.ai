@@ -44,6 +44,8 @@ if[`push in key .Q.opt .z.x;
 .beat.dheld:{t!{count get x} each t:.beat.dataT[]};
 .beat.win:{$[(`trade in tables`.) and count trade; "trade event time ",(string`time$min trade`time)," to ",string`time$max trade`time; "no trades held"]};
 .beat.has:{$[null x; 0b; 100h<=type @[get;x;0]]};
+/ one piece of a line: its text, or "?<error>" in its place, so one failure can't lose the whole line
+.beat.g:{[f;x] @[f;x;{"?",x}]};
 / run f[x] and report with post[before;x]; the original always runs, the reporting can fail quietly
 .beat.around:{[pre;post;f;x] b:@[pre;x;{()}]; v:f x; .[post;(b;x);{.beat.say "beat: report failed: ",x}]; v};
 
@@ -78,11 +80,13 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   {[b;d] .beat.say "TP",.beat.sh," sent end of day ",string[d],": I cleared ",.beat.kv[b 0],
     " rows and start the new day empty. WDB",.beat.sh," writes the day to disk. Took ",.beat.ms[b 1],"."};f;x]};
 .beat.eodWDB:{[f;x] .beat.around[{(count @[key;.wdb.tmp;()];sum value .beat.dheld[];.z.p)};
-  {[b;d] dt:.beat.dataT[]; p:hsym`$"./",string d;
-    n:dt!{[p;t] @[{count get x};` sv p,t,`sym;0N]}[p] each dt;
-    .beat.say "TP",.beat.sh," sent end of day ",string[d],": I merged ",string[b 0]," int-partitions and the ",
-      .beat.f[b 1]," rows still in memory into ",("/" sv -2#"/" vs first system"cd"),"/",string[d],"/ (",.beat.kv[n],
-      " rows), deleted today/, then told the HDB to reload and IDB",.beat.sh," to empty. Took ",.beat.ms[b 2],"."};f;x]};
+  {[b;d] g:.beat.g;
+    parts:g[{string x 0};b]; mem:g[{.beat.f x 1};b]; took:g[{.beat.ms x 2};b];
+    loc:g[{"/" sv -2#"/" vs system"cd"};::];             / \cd returns one string, not a list of them
+    rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$"./",string d),t,`sym;0N]}[d] each dt};d];
+    .beat.say "TP",.beat.sh," sent end of day ",g[string;d],": I merged ",parts," int-partitions and the ",mem,
+      " rows still in memory into ",loc,"/",g[string;d],"/ (",rows," rows), deleted today/, then told the HDB to reload and IDB",
+      .beat.sh," to empty. Took ",took,"."};f;x]};
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount>b 0;
       :.beat.say "a WDB says its day is written (",string[.hdb.eodCount]," of ",string[.hdb.shards],
@@ -142,6 +146,7 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   @[{[b] w:b[0]-sum value .beat.dheld[]; if[w>0; .beat.add[`flushes;1]; .beat.add[`written;w]; .beat.parts,:b 1; .beat.cut:b 2]};b;{}];
   if[.z.p>=.beat.t0+.beat.iv; .beat.tick[]]};
 .beat.genTs:{.beat.prevts x; if[.z.p>=.beat.t0+.beat.iv; .beat.tick[]]};
+.beat.ts:{$[`wdb=.beat.role; .beat.wdbTs x; .beat.genTs x]};          / by name, so a reload takes effect
 
 / ── install, once ─────────────────────────────────────────────────────────────────────────
 .beat.R:.beat.role;      / not a bare global: never touch the process's own names
@@ -157,10 +162,12 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
 if[(.beat.R in `rdb`idb`hdb) and not `pg in key `.beat;
   .beat.pg:@[get;`.z.pg;{value}]; .z.pg:{.beat.add[`q;1]; .beat.pg x}];
 if[not `o in key `.beat; .beat.o:(`symbol$())!()];
-{if[not[null .beat.fn x] and not x in key .beat.o; .beat.o[x]:get .beat.fn x; (.beat.fn x) set .beat.wr[x][.beat.o x]]} each key .beat.fn;
+/ each wrapper looks up .beat.wr by name on every call, so loading beat.q again picks up new code
+{if[not[null .beat.fn x] and not x in key .beat.o; .beat.o[x]:get .beat.fn x;
+  (.beat.fn x) set $[x=`upd; {[k;t;y] .beat.wr[k][.beat.o k][t;y]}[x]; {[k;y] .beat.wr[k][.beat.o k] y}[x]]]} each key .beat.fn;
 if[(.beat.R in key .beat.lines) and not `prevts in key `.beat;
   .beat.prevts:@[get;`.z.ts;{{}}]; .beat.started:0=system"t";
-  .z.ts:$[`wdb=.beat.R; .beat.wdbTs; .beat.genTs];
+  .z.ts:{.beat.ts x};
   if[0=system"t"; system"t 1000"]];
 
 .beat.stop:{

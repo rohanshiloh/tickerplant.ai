@@ -655,7 +655,7 @@ mkdir -p ~/.kx/mod/kx &amp;&amp; cp ~/Code/logging/log.q ~/Code/printf/printf.q 
     </div>
     <div class="step" id="step-02"><h3><span class="n">02</span>Clone</h3>
       <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/blueprints-scalable-ingestion.git
-cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git   <span class="c"># this runbook's repo: clean.sh, the Warp yaml, beat.q, dump.q, perf.q</span></pre></div>
+cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git   <span class="c"># this runbook's repo: clean.sh, the Warp yaml, beat.q, dump.q, perf.q, feedx.q</span></pre></div>
     </div>
     <div class="step" id="step-03"><h3><span class="n">03</span>Clean Up Before Every Launch</h3>
       <p>Run this from a normal terminal, before every launch. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>. Skipping it leaves the last run&#x27;s <code>today/</code> behind: the WDB then writes over those int-partitions under the same numbers, and the IDB, which only loads numbers it hasn&#x27;t seen, never sees the new rows.</p>
@@ -809,7 +809,8 @@ lsof -nP -iTCP -sTCP:LISTEN | grep -E ':50(1[0-5]|2[0-5]|30)'</pre></div>
       <div class="code"><pre>q)f:"\\l ",getenv[`HOME],"/Code/tickerplant.ai/beat.q"
 q)ps:5010 5011 5013 5015 5020 5021 5023 5025 5012
 q){h:hopen x; h f; hclose h} each ps
-q){h:hopen x; h".beat.stop[]"; hclose h} each ps    <span class="c">/ to remove it</span></pre></div>
+q){h:hopen x; h".beat.stop[]"; hclose h} each ps    <span class="c">/ to remove it</span>
+q){h:hopen x; h".beat.stop[]"; h f; hclose h} each ps    <span class="c">/ to replace a running copy with a newer beat.q</span></pre></div>
       <details><summary>Show beat.q</summary>
         <div class="code"><pre class="tall">/ beat.q: each process says, in its own window, what it does in the stack and who it just dealt with.
 /   On load:     one line on its role and its neighbours.
@@ -857,6 +858,8 @@ if[`push in key .Q.opt .z.x;
 .beat.dheld:{t!{count get x} each t:.beat.dataT[]};
 .beat.win:{$[(`trade in tables`.) and count trade; &quot;trade event time &quot;,(string`time$min trade`time),&quot; to &quot;,string`time$max trade`time; &quot;no trades held&quot;]};
 .beat.has:{$[null x; 0b; 100h&lt;=type @[get;x;0]]};
+/ one piece of a line: its text, or &quot;?&lt;error&gt;&quot; in its place, so one failure can&#x27;t lose the whole line
+.beat.g:{[f;x] @[f;x;{&quot;?&quot;,x}]};
 / run f[x] and report with post[before;x]; the original always runs, the reporting can fail quietly
 .beat.around:{[pre;post;f;x] b:@[pre;x;{()}]; v:f x; .[post;(b;x);{.beat.say &quot;beat: report failed: &quot;,x}]; v};
 
@@ -891,11 +894,13 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   {[b;d] .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,string[d],&quot;: I cleared &quot;,.beat.kv[b 0],
     &quot; rows and start the new day empty. WDB&quot;,.beat.sh,&quot; writes the day to disk. Took &quot;,.beat.ms[b 1],&quot;.&quot;};f;x]};
 .beat.eodWDB:{[f;x] .beat.around[{(count @[key;.wdb.tmp;()];sum value .beat.dheld[];.z.p)};
-  {[b;d] dt:.beat.dataT[]; p:hsym`$&quot;./&quot;,string d;
-    n:dt!{[p;t] @[{count get x};` sv p,t,`sym;0N]}[p] each dt;
-    .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,string[d],&quot;: I merged &quot;,string[b 0],&quot; int-partitions and the &quot;,
-      .beat.f[b 1],&quot; rows still in memory into &quot;,(&quot;/&quot; sv -2#&quot;/&quot; vs first system&quot;cd&quot;),&quot;/&quot;,string[d],&quot;/ (&quot;,.beat.kv[n],
-      &quot; rows), deleted today/, then told the HDB to reload and IDB&quot;,.beat.sh,&quot; to empty. Took &quot;,.beat.ms[b 2],&quot;.&quot;};f;x]};
+  {[b;d] g:.beat.g;
+    parts:g[{string x 0};b]; mem:g[{.beat.f x 1};b]; took:g[{.beat.ms x 2};b];
+    loc:g[{&quot;/&quot; sv -2#&quot;/&quot; vs system&quot;cd&quot;};::];             / \cd returns one string, not a list of them
+    rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$&quot;./&quot;,string d),t,`sym;0N]}[d] each dt};d];
+    .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,g[string;d],&quot;: I merged &quot;,parts,&quot; int-partitions and the &quot;,mem,
+      &quot; rows still in memory into &quot;,loc,&quot;/&quot;,g[string;d],&quot;/ (&quot;,rows,&quot; rows), deleted today/, then told the HDB to reload and IDB&quot;,
+      .beat.sh,&quot; to empty. Took &quot;,took,&quot;.&quot;};f;x]};
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount&gt;b 0;
       :.beat.say &quot;a WDB says its day is written (&quot;,string[.hdb.eodCount],&quot; of &quot;,string[.hdb.shards],
@@ -955,6 +960,7 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   @[{[b] w:b[0]-sum value .beat.dheld[]; if[w&gt;0; .beat.add[`flushes;1]; .beat.add[`written;w]; .beat.parts,:b 1; .beat.cut:b 2]};b;{}];
   if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
 .beat.genTs:{.beat.prevts x; if[.z.p&gt;=.beat.t0+.beat.iv; .beat.tick[]]};
+.beat.ts:{$[`wdb=.beat.role; .beat.wdbTs x; .beat.genTs x]};          / by name, so a reload takes effect
 
 / ── install, once ─────────────────────────────────────────────────────────────────────────
 .beat.R:.beat.role;      / not a bare global: never touch the process&#x27;s own names
@@ -970,10 +976,12 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
 if[(.beat.R in `rdb`idb`hdb) and not `pg in key `.beat;
   .beat.pg:@[get;`.z.pg;{value}]; .z.pg:{.beat.add[`q;1]; .beat.pg x}];
 if[not `o in key `.beat; .beat.o:(`symbol$())!()];
-{if[not[null .beat.fn x] and not x in key .beat.o; .beat.o[x]:get .beat.fn x; (.beat.fn x) set .beat.wr[x][.beat.o x]]} each key .beat.fn;
+/ each wrapper looks up .beat.wr by name on every call, so loading beat.q again picks up new code
+{if[not[null .beat.fn x] and not x in key .beat.o; .beat.o[x]:get .beat.fn x;
+  (.beat.fn x) set $[x=`upd; {[k;t;y] .beat.wr[k][.beat.o k][t;y]}[x]; {[k;y] .beat.wr[k][.beat.o k] y}[x]]]} each key .beat.fn;
 if[(.beat.R in key .beat.lines) and not `prevts in key `.beat;
   .beat.prevts:@[get;`.z.ts;{{}}]; .beat.started:0=system&quot;t&quot;;
-  .z.ts:$[`wdb=.beat.R; .beat.wdbTs; .beat.genTs];
+  .z.ts:{.beat.ts x};
   if[0=system&quot;t&quot;; system&quot;t 1000&quot;]];
 
 .beat.stop:{
@@ -1307,7 +1315,7 @@ q)count trade              <span class="c">/ about 10 s later: back down after t
   <div class="lab" id="lab-g">
     <div class="notes">
       <h3><span class="n">G</span>The Tier Hand-off: Gap or Confirmed</h3>
-      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag t0">WDB0</span><span class="tag tun">untested</span></div>
+      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag t0">WDB0</span><span class="tag tok">run</span></div>
       <p>The "failover" in the Tick-X comparison is this hand-off: the moment a slice of rows leaves the RDB and becomes visible in the IDB. This checkout of the blueprint (commit <code>0f3248c</code>, 12 August 2026) does it like this:</p>
       <div class="code"><pre><span class="c">/ sharded/wdb.q, end of .wdb.flush</span>
 .wdb.sigRDB[cutoff];   <span class="c">/ async: RDB, drop rows &lt; cutoff</span>
@@ -1315,6 +1323,7 @@ q)count trade              <span class="c">/ about 10 s later: back down after t
       <p>Both calls are fire-and-forget, and the purge goes out first. Until the IDB finishes loading, the rows just below <code>cutoff</code> are in <b>neither</b> tier.</p>
       <p>In Tick-X, the watermark travels through the tickerplant itself, so the chained RDB sees it in the same order as the data and can&#x27;t shed a row it hasn&#x27;t received. The IDB reload is still fire-and-forget, though, so a short gap remains possible until the IDB has loaded the slice.</p>
       <p class="warn">The confirmed version swaps the gap for a brief overlap. Rows sit in both tiers until the purge lands, and the WDB's flush now waits on the IDB. This checkout chooses async and accepts the gap. The KX article describes the confirmed version, as the blueprint stood when the article was written.</p>
+      <p class="notice"><b>Measured here</b>, sampling every 32–40 ms for 30 s at <code>-bbo 1000 -trades 50</code>. The async checkout showed no gap in 748 samples, so its gap closes faster than the sampler can see. With the confirmed patch, 3 of 942 samples caught an overlap, one per flush, each gone by the next sample; each overlap covered up to one flush of event time (16 min 40 s).</p>
     </div>
     <div class="cmds">
       <p><b>1. Catch the gap.</b> This sampler polls the RDB first and the IDB second, every 20 ms. Rows moving between the two reads can only shrink the measured gap, so anything it records is a real gap. In a steady state, the RDB's oldest row sits right after the IDB's newest one.</p>
@@ -1354,6 +1363,7 @@ q).wdb.sigRDB:.wdb.sigRDB0</pre></div>
       <p><code>metrics/met.q</code> wraps the RDB's <code>upd</code>. Before every bbo or trade insert, it compares used heap (<code>first system"w"</code>) with <code>.met.maxBytes</code>, which is <code>-maxmb</code> × 10⁶. At the cap it drops the batch and logs once: lower BBO/SPEEDUP, or use sharded mode. The RDB stays alive and queryable instead of growing until the OS kills it.</p>
       <p>The cap only affects the RDB. The WDB is a separate subscriber, so in sharded mode the dropped rows still reach disk, the IDB and the HDB. The TP log also still has them, so restarting the RDB replays them.</p>
       <p class="notice">Basic mode has no writedown, so its RDB holds the whole day and has to hit the cap eventually. In sharded mode the WDB purge should keep each RDB to a small fraction of that, far below 3000 MB; P1&#x27;s memory column shows what yours actually holds. That's the bottleneck the blueprint was built to demonstrate.</p>
+      <p class="notice"><b>Measured here:</b> with RDB0&#x27;s cap set to half its heap, <code>.met.memWarned</code> turned <code>1b</code>, and over the next 10 s RDB0 took in 14,092 of 60,196 bbo rows a second and 702 of 3,019 trades, about a quarter. RDB1, uncapped, took in all 39,904. Putting the cap back resumed ingestion.</p>
       <p class="vlink">Variant <a href="#lab-hplus">H+</a> adds the hard limits: <code>-w</code>, <code>-T</code> and <code>-g</code>.</p>
     </div>
     <div class="cmds">
@@ -1386,7 +1396,7 @@ q)gw(`.gw.throughput;0D00:00:15)       <span class="c">/ rows_per_sec stays up, 
   <div class="lab" id="lab-i">
     <div class="notes">
       <h3><span class="n">I</span>A TP Log That Says How Far It's Safe to Read</h3>
-      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag tun">untested</span></div>
+      <div class="where">Run in <span class="tag tany">CTRL</span><span class="tag tok">run</span></div>
       <p>From <a href="https://www.mindfruit.co.uk/posts/2025/10/shared-memory-tickerplant-log-files/">Mindfruit: Shared Memory Tickerplant Log Files</a>. If the TP log itself is the transport, for example in shared memory instead of TCP, readers need a safe way to know how much has been written. A growing file size isn't enough: a reader can see the new length before the write behind it has finished. That's the same reason readers of a normal TP log must not read past <code>.u.i</code>.</p>
       <p>The trick is to make the first message in the log a kdb+ call, <code>(`.mg.hdr; offset)</code>. Its 64-bit value always lands at <b>byte 24</b>, which is 8-byte aligned and on the first page. After each append, the writer overwrites it with the offset of the newest message. Readers can poll those 8 bytes.</p>
       <p class="notice">Because the header is just another message, <code>-11!</code> still replays the file. A replaying process only needs a dummy <code>.mg.hdr</code>. Live subscribers would need custom reading code.</p>
@@ -1417,10 +1427,11 @@ q)hclose h; hdel L</pre></div>
   <div class="lab" id="lab-j">
     <div class="notes">
       <h3><span class="n">J</span>A CEP Across Both Shards, and a Slow Consumer</h3>
-      <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span><span class="tag tun">untested</span></div>
+      <div class="where">Run in <span class="tag tany">new q</span><span class="tag t0">TP0</span><span class="tag tok">run</span></div>
       <p>A CEP that needs every symbol, such as a market-wide VWAP board, has to subscribe to <b>both</b> tickerplants. That's the consumer-side cost of sharding.</p>
       <p>The second half shows why stacks add a chained TP. If a subscriber stops reading, the TP keeps writing to its socket and the backlog builds up in TP memory, visible in <code>.z.W</code>.</p>
       <p class="notice">This lab only subscribes to <code>trade</code> (about 5K rows/s here), so the backlog stays small. A slow bbo subscriber would grow the queue 20× faster.</p>
+      <p class="notice"><b>Measured here:</b> after 2 s the CEP held VWAPs for 6,909 symbols across both shards, A to Z. Left unread for 20 s, its handle on TP0 queued 3.5 MB in <code>.z.W</code>; one read drained it to 0.</p>
       <p class="vlink">Variant <a href="#lab-jplus">J+</a> lets this CEP recover after a restart from the IDB and RDB instead of the log.</p>
     </div>
     <div class="cmds">
@@ -1873,16 +1884,16 @@ q)h:hopen 5012; h"select n:count i, u:count distinct tradeId by date from trade 
   <div class="lab variant" id="lab-hplus">
     <div class="notes">
       <h3><span class="n">H+</span>Hard Limits: -w, -T and -g</h3>
-      <div class="where">Extends <a href="#lab-h">H</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">HDB</span><span class="tag t0">RDB0</span><span class="tag tany">CTRL</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
+      <div class="where">Extends <a href="#lab-h">H</a> · Rule <a href="#rule-4">4</a> · Run in <span class="tag tany">HDB</span><span class="tag t0">RDB0</span><span class="tag tany">CTRL</span><span class="tag tany">new q</span><span class="tag tok">run</span></div>
       <div class="changes"><b>Changes vs blueprint</b> Runtime settings only: <code>\T</code> on the HDB and <code>\g</code> on RDB0, plus a throwaway q on 5099.<br><b>Revert</b> <code>\T 0</code> on the HDB and <code>\g 0</code> on RDB0.</div>
       <p>Rule 4 says lightweight processes should be constrained and allowed to fail, then restarted. <a href="#lab-h">Lab H</a>'s <code>-maxmb</code> is the gentle version: the RDB drops batches and stays up. kdb+ also has hard limits, which suit processes that are cheap to restart.</p>
       <ul>
         <li><code>-T</code> stops any single client query after N seconds with <code>'stop</code>. It fits HDBs and gateways, where one runaway query otherwise blocks every other user.</li>
-        <li><code>-w</code> caps the heap in MB. Going past it is a <code>wsfull</code>, not a dropped batch. It fits processes that can be restarted cheaply, not a TP or an RDB holding the only copy of today.</li>
+        <li><code>-w</code> caps the heap in MB. Going past it kills the process (<code>-w abort</code>, exit status 1), not a dropped batch. It fits processes that can be restarted cheaply, not a TP or an RDB holding the only copy of today.</li>
         <li><code>-g 1</code> returns memory to the OS as soon as it's freed. Under the default <code>-g 0</code>, an RDB's heap stays at its peak after every purge, which the OS and your monitoring see as a leak.</li>
       </ul>
       <p class="notice">A hard limit only helps if something restarts the process. In production that's a supervisor such as systemd, supervisord or TorQ's launcher. Step 4 shows the idea with a shell loop.</p>
-      <p class="warn">The <code>-w</code> behaviour shown follows the workshop deck. The KX reference documents the limit but doesn't say whether the process exits, so check yours. <code>-T</code> applies to client calls, not to timers or the console.</p>
+      <p class="notice"><b>Measured here</b> (KDB-X 5.0, macOS): <code>-T 5</code> stopped the runaway query with <code>&#x27;stop</code> after 5 s, and the HDB answered the next one. <code>-w 200</code> let 80 MB through, then killed the process at 240 MB with <code>-w abort</code>, exit 1, as the workshop deck says. <code>-g</code> did less than its description: <code>.Q.gc[]</code> freed 0 bytes, and over 25 s and two purges under <code>-g 1</code> RDB0&#x27;s heap stayed at 201 MB while used went from 44 to 84 MB. What kdb+ hands back depends on its block sizes, and this small RDB had nothing big enough to return; the chart below is the textbook case, not this run. <code>-T</code> applies to client calls, not to timers or the console.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c">/ 1. -T, query timeout. HDB tab: set it at runtime (same as starting with -T 5)</span>
@@ -1897,9 +1908,9 @@ q)\T 0</pre></div>
 q -w 200
 q)\w                           <span class="c">/ the 4th number is the -w limit, in bytes</span>
 q)a:til 10000000               <span class="c">/ 80 MB: fine</span>
-q)b:til 30000000               <span class="c">/ 240 MB: past the cap, so wsfull</span>
-<span class="c">/ the workshop deck describes this as fatal: the process exits.</span>
-<span class="c">/ Note what your build does. Lab H's -maxmb cap drops batches and stays up instead.</span></pre></div>
+q)b:til 30000000               <span class="c">/ 240 MB: past the cap, so the process dies</span>
+<span class="c">/ the process exits: -w abort, exit status 1 (KDB-X 5.0)</span>
+<span class="c">/ Lab H's -maxmb cap drops batches and stays up instead.</span></pre></div>
       <div class="code"><pre><span class="c">/ 3. -g, garbage collection. RDB0 tab</span>
 q)\g                           <span class="c">/ 0 = deferred, the default</span>
 q).Q.w[]`used`heap             <span class="c">/ heap stays high after each WDB purge</span>
@@ -1941,12 +1952,13 @@ while :; do q -w 200 -p 5099; echo "exited $?, restarting"; sleep 1; done
   <div class="lab variant" id="lab-jplus">
     <div class="notes">
       <h3><span class="n">J+</span>Recovering a CEP Without the Log</h3>
-      <div class="where">Extends <a href="#lab-j">J</a> · Rule <a href="#rule-3">3</a> · Run in <span class="tag t0">TP0</span><span class="tag t1">TP1</span><span class="tag tany">new q</span><span class="tag tun">untested</span></div>
+      <div class="where">Extends <a href="#lab-j">J</a> · Rule <a href="#rule-3">3</a> · Run in <span class="tag t0">TP0</span><span class="tag t1">TP1</span><span class="tag tany">new q</span><span class="tag tok">run</span></div>
       <div class="changes"><b>Changes vs blueprint</b> Code typed into the TP0 and TP1 consoles wraps <code>.u.upd</code> and <code>.u.endofday</code>. The CEP is a new process on 5041.<br><b>Revert</b> <code>.u.upd:.u.upd0; .u.endofday:.u.eod0</code> on both TPs.</div>
       <p><a href="#lab-j">Lab J</a>'s CEP starts empty, so after a restart its VWAP is wrong until the next day. It could replay the TP log like the RDB does, but that's slow, and it needs the TP's filesystem, which ties the CEP to that machine.</p>
       <p>TorQ's answer is to recover from the RDB. The TP counts rows per table, a subscriber gets that count <i>N</i> when it subscribes, and it asks the RDB for <code>where i&lt;N</code>. That doesn't work here, because the sharded RDB purges after every flush: its row <code>i</code> isn't the TP's row <i>i</i>, and the older rows are in the IDB.</p>
       <p>So this variant uses a watermark the data already carries. <code>tradeId</code> rises in publish order within each shard. The TP remembers the highest id it has published, and returns it in the same call that subscribes the CEP. Every trade at or below it is in IDB + RDB, and every trade above it arrives live. The CEP waits for the RDB to reach the watermark, snapshots both tiers, and then drops live rows at or below it.</p>
       <p class="warn">The one gap is the hand-off in <a href="#lab-g">Lab G</a>: if a flush purges RDB rows before the IDB reloads them, the snapshot misses them. It needs a key that rises in publish order. bbo's <code>seq</code> works the same way, but a real feed with per-source sequences needs one watermark per source.</p>
+      <p class="notice"><b>Measured here:</b> with the TPs wrapped, the CEP subscribed at tradeIds 188,997 and 188,999, rebuilt everything up to them from IDB plus RDB, then added the live rows above. Its total volume, about 10.85 million shares, matched a fresh count from IDB plus RDB. Unwrapping put both TPs back exactly.</p>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c">/ TP0 tab, then the same in TP1: remember the highest tradeId published so far</span>
@@ -2106,9 +2118,10 @@ rm -rf variants</pre></div>
       </ul>
       <div class="code"><pre><span class="c">/ kdb+ compression: (logical block size as a power of 2; algorithm; level)</span>
 <span class="c">/ algorithm 0 none, 1 kdb+ IPC, 2 gzip, 3 snappy, 4 lz4hc, 5 zstd</span>
-q).z.zd:17 3 0                                    <span class="c">/ compress every write from now on: snappy</span>
-q)-19!(`:2026.10.18/trade/price;`:/tmp/price;17;2;6)  <span class="c">/ compress one existing column file: gzip 6</span>
+q).z.zd:17 2 6                                    <span class="c">/ compress every write from now on: gzip 6 (3, snappy, needs libsnappy installed)</span>
+q)-19!(`:data/segment0/sym/2026.11.29/trade/price;`:/tmp/price;17;2;6)  <span class="c">/ one existing column, from the blueprint&#x27;s folder</span>
 q)-21!`:/tmp/price                                <span class="c">/ ratio, algorithm and sizes</span></pre></div>
+      <p>In a segmented HDB the dates live in the segments, not under <code>data/hdb</code>, so give <code>-19!</code> a segment&#x27;s path. <b>Measured here</b> with gzip 6: one day&#x27;s trade price column went from 2.8 MB to 2.2 MB (1.3×), while <code>til 1000000</code> went from 8 MB to 1.5 MB (5.3×). Snappy failed on macOS without <code>libsnappy</code>.</p>
     </div>
     <div class="shard-note" id="pat-tier" style="background:var(--code-bg);--bar:var(--euc)">
       <div class="note-title">Tiered Storage with par.txt</div>
@@ -2578,7 +2591,8 @@ q)upd:{[t;x]}; .u.end:{[d]}; h:hopen 5090; h"(.u.sub[`;`];1b)"</pre></div>
       <h3><span class="n">P3</span>Rows per Message</h3>
       <div class="where">Run in <span class="tag tany">vanilla TP</span><span class="tag tun">untested</span></div>
       <p>q is a vector language. A 10-row update costs barely more than a 1-row update, so batching at the feed is the cheapest optimization there is. Each loop below pushes the same 1M rows through <code>.u.upd</code>, including the log write and the publish to the RDB.</p>
-      <p class="notice">The blueprint's feed already sends one batch per sub-tick per table. Check its batch size on TP0 with <code>rowps%msgps</code> from P1.</p>
+      <p class="notice">The blueprint's feed already sends one batch per sub-tick per table. Two-thirds of TP0's messages aren't data, though. For every data batch it also carries two one-row <code>metrics</code> messages: <code>batch_sent</code> from the feed and <code>batch_arrived</code> back from the RDB (<a href="#ref-how-lag-and-throughput-are-measured">How Lag and Throughput Are Measured</a>). So P1's overall <code>rowps%msgps</code> understates the batch size. Measure <code>trade</code> and <code>bbo</code> on their own, from P1's per-table numbers on TP0:</p>
+      <div class="code"><pre>q)select rowsPerMsg:sum[rows]%sum msgs by tbl from .perf.bytbl where tbl in `trade`bbo</pre></div>
     </div>
     <div class="cmds">
       <div class="code"><pre><span class="c">/ vanilla TP console, with the RDB connected</span>
@@ -2722,7 +2736,7 @@ q)t[`seqno]~asc t`seqno                   <span class="c">/ 1b: nothing lost, no
   <div class="lab" id="perf-mmap">
     <div class="notes">
       <h3><span class="n">P8</span>Log Format: Appended vs Memory-Mappable</h3>
-      <div class="where">Run in <span class="tag tany">new q</span><span class="tag tun">untested</span></div>
+      <div class="where">Run in <span class="tag tany">new q</span><span class="tag tok">run</span></div>
       <p>The blueprint's TP appends to its log with a file handle (<code>l enlist (`upd;t;x)</code>). <code>get</code> on such a file copies the whole day into the heap, and <code>-11!</code> can only replay from the start.</p>
       <p>A log written with <code>upsert</code> is an anymap (kdb+ 3.6+). <code>get</code> memory-maps it and it can be indexed, which is what makes P7's partial replay possible. Single upserts are slow; batched ones are faster than handle appends.</p>
     </div>
@@ -3358,6 +3372,11 @@ q)select from trade where int=sym?`AAPL
       <div class="code"><pre>q)gw(`.gw.transitLag;"n"$.z.p-0D00:01)      <span class="c">/ n, avg/p50/p95/max µs per shard, table</span>
 q)gw(`.gw.throughput;0D00:00:15)            <span class="c">/ sent vs arrived rows/s</span>
 q)r0:hopen 5011; r0"select count i by metric from metrics"</pre></div>
+      <p><b>The measuring adds load.</b> Every data batch brings two one-row messages through the TP with it: <code>batch_sent</code> from the feed and <code>batch_arrived</code> from the RDB. In this run they were 2 of every 3 messages on TP0 (12,400 of 18,600 in 31 s), though under 1% of its rows. A TP&#x27;s cost is mostly per message, so near its limit they take headroom you&#x27;d want for data, every batch waits behind its own <code>batch_sent</code>, and they make up 2/3 of each TP log. At this run&#x27;s load TP0 used about 5% CPU with nothing queued, and lag stayed at about 350 µs p50, 600 µs p95 and 9 ms worst.</p>
+      <p><b>Turning it down.</b> The feed has no switch, so <code>feedx.q</code>, in this runbook&#x27;s repo, starts the same feed with one. <code>-metrics 1</code> measures every batch, as shipped; <code>-metrics N</code> measures one in N; <code>-metrics 0</code> sends no metrics at all. With N above 1, <code>.gw.transitLag</code> is a sample of the same lags, but <code>.gw.throughput</code> counts only the sampled batches, so multiply its rows by N. With 0, count throughput at the TP instead, with <code>beat.q</code> or P1&#x27;s <code>perf.q</code>, which add no messages. To benchmark, run once with <code>-metrics 0</code> for the ceiling and once sampled for lag.</p>
+      <div class="where"><span class="tag tun">untested</span></div>
+      <div class="code"><pre><span class="c"># FEED tab, in place of its usual line: the same flags, plus -metrics</span>
+q ~/Code/tickerplant.ai/feedx.q -metrics 0 -mode sharded -tp0 :localhost:5010 -tp1 :localhost:5020 -speedup 100 -bbo 1000 -trades 50</pre></div>
     </div>
 
     <div class="step" id="ref-running-on-kdb-4-1"><h3>Running on kdb+ 4.1</h3>
