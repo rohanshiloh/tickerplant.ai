@@ -659,7 +659,7 @@ cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git
     </div>
     <div class="step" id="step-03"><h3><span class="n">03</span>Clean Up Before Every Launch</h3>
       <p>Run this from a normal terminal, before every launch. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>. Skipping it leaves the last run&#x27;s <code>today/</code> behind: the WDB then writes over those int-partitions under the same numbers, and the IDB, which only loads numbers it hasn&#x27;t seen, never sees the new rows.</p>
-      <p>Run <code>clean.sh</code> from this runbook&#x27;s repo, or the lines below one by one. <code>--full</code> also deletes every past date and the sym file, which is the commented-out line.</p>
+      <p>Run <code>clean.sh</code> from this runbook&#x27;s repo, or the lines below one by one. <code>--full</code> also deletes every past date and the sym file, which is the commented-out line. Without it, past dates stay in the HDB, but each run&#x27;s TP starts at today&#x27;s calendar date, so a new run writes its days over any past days with the same dates.</p>
       <div class="code"><pre>~/Code/tickerplant.ai/clean.sh          <span class="c"># or: clean.sh --full, to start from no history at all</span></pre></div>
       <div class="code"><pre>cd ~/Code/blueprints-scalable-ingestion &amp;&amp; ./down.sh --clean-tp-logs
 for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done   <span class="c"># only feeds started from this folder</span>
@@ -900,15 +900,17 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$&quot;./&quot;,string d),t,`sym;0N]}[d] each dt};d];
     .beat.say &quot;TP&quot;,.beat.sh,&quot; sent end of day &quot;,g[string;d],&quot;: I merged &quot;,parts,&quot; int-partitions and the &quot;,mem,
       &quot; rows still in memory into &quot;,loc,&quot;/&quot;,g[string;d],&quot;/ (&quot;,rows,&quot; rows), deleted today/, then told the HDB to reload and IDB&quot;,
-      .beat.sh,&quot; to empty. Took &quot;,took,&quot;.&quot;};f;x]};
+      .beat.sh,&quot; to empty. Took &quot;,took,&quot;.&quot;; .beat.parts:`long$()};f;x]};          / the new day numbers today/ from 0 again
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount&gt;b 0;
       :.beat.say &quot;a WDB says its day is written (&quot;,string[.hdb.eodCount],&quot; of &quot;,string[.hdb.shards],
         &quot; shards). I wait for the rest before I reload.&quot;];
-    pv:.Q.pv; d:last pv; t:t where {`date in cols x} each t:tables`.;
-    .beat.say &quot;all &quot;,string[.hdb.shards],&quot; WDBs have written their day, so I reloaded. I now serve &quot;,string[count pv],
-      &quot; past days; the newest, &quot;,string[d],&quot;, has &quot;,.beat.kv[t!{[d;t] exec count i from t where date=d}[d] each t],
-      &quot; rows. Took &quot;,.beat.ms[b 1],&quot;.&quot;};f;x]};
+    g:.beat.g; d:@[{max .Q.pv};::;0Nd];
+    days:g[{string count distinct .Q.pv};::];       / .Q.pv has one entry per date per segment
+    rows:g[{[d] t:t where {`date in cols x} each t:tables`.;
+      .beat.kv t!{[d;t] first (select n:count i from t where date=d)`n}[d] each t};d];   / select: exec count i is nyi on a partitioned table
+    .beat.say &quot;all &quot;,string[.hdb.shards],&quot; WDBs have written their day, so I reloaded. I now serve &quot;,days,
+      &quot; past days; the newest, &quot;,g[string;d],&quot;, has &quot;,rows,&quot; rows. Took &quot;,g[.beat.ms;b 1],&quot;.&quot;};f;x]};
 
 / ── the periodic lines ────────────────────────────────────────────────────────────────────
 .beat.lineTP:{[s] sub:count each .u.w; v:&quot;j&quot;$sum each value .z.W;
@@ -942,10 +944,10 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   string[count .idb.loaded],&quot; int-partitions: &quot;,.beat.kv[.beat.dheld[]],&quot; (&quot;,.beat.win[],&quot;), &quot;,.beat.mb[],
   &quot;. Queries from the gateway or a console: &quot;,string[.beat.n`q],&quot;.&quot;};
 
-.beat.lineHDB:{[s] pv:@[get;`.Q.pv;()];
+.beat.lineHDB:{[s] pv:asc distinct @[get;`.Q.pv;()];    / one entry per date per segment, so distinct
   $[count pv;
     &quot;I serve &quot;,string[count pv],&quot; past days (&quot;,string[first pv],$[1&lt;count pv;&quot; to &quot;,string last pv;&quot;&quot;],&quot;) from the &quot;,
-      string[count @[get;`.Q.pd;()]],&quot; segments in par.txt. &quot;;
+      string[count distinct @[get;`.Q.pd;()]],&quot; segments in par.txt. &quot;;
     &quot;No past days yet: the first end of day will write one. &quot;],
   &quot;Last &quot;,.beat.secs[s],&quot;: &quot;,string[.beat.n`q],&quot; queries from the gateway or a console. Next reload when both WDBs have written their day.&quot;};
 
@@ -1101,6 +1103,7 @@ q)(r0;r1)@\:"count distinct trade`sym"</pre></div>
         <li><code>set</code> them to <code>today/&lt;i&gt;/&lt;table&gt;/</code> with <code>g#sym</code>, then drop them from WDB memory.</li>
         <li>Send <code>.rdb.purge[cutoff]</code> to the RDB and <code>.idb.reload[]</code> to the IDB, both async.</li>
       </ol>
+      <p>The cutoff only moves when the WDB flushes, every 10 s of wall time, which is 1,000 s of event time at 100× speedup. So the WDB and RDB hold the newest 5 event-minutes plus up to one flush on top: 5 to about 22 event-minutes at 100×, and 5 minutes plus 10 seconds at real speed. In one run RDB0 held windows from 6½ to 21½ event-minutes.</p>
       <p class="notice">After log replay the WDB has <code>cd</code>'d into <code>data/segment0/sym</code>, so <code>`:today</code> is a relative path into its own segment.</p>
     </div>
     <div class="cmds">
@@ -1109,7 +1112,7 @@ q).wdb.intv, .wdb.flushMs        <span class="c">/ 5 (event-min retention), 1000
 q)system"cd"                     <span class="c">/ …/data/segment0/sym</span>
 q).wdb.i                         <span class="c">/ next int-partition number</span>
 q)key `:today                    <span class="c">/ `0`1`2… written so far</span>
-q)select n:count i, lo:min time, hi:max time from trade   <span class="c">/ ≤ 5 event-min held</span>
+q)select n:count i, lo:min time, hi:max time from trade   <span class="c">/ 5 event-min, plus whatever arrived since the last flush</span>
 q).wdb.flush[]                   <span class="c">/ force a flush now, then re-run key `:today</span>
 q)count get `:today/0/trade      <span class="c">/ read one int-partition back</span></pre></div>
       <div class="code"><pre>ls data/segment0/sym/today                    # 0 1 2 …
@@ -1130,7 +1133,7 @@ du -sh data/segment{0,1}/sym/today            # disk used today, per shard</pre>
     <div class="cmds">
       <figure>
         <div class="fig">
-<svg class="strip" viewBox="0 0 720 96" role="img" aria-label="Today's event time is split at the cutoff: rows older than the cutoff are in the IDB as int-partitions, the last five event-minutes are in the RDB, and previous days are in the HDB.">
+<svg class="strip" viewBox="0 0 720 96" role="img" aria-label="Today's event time is split at the cutoff: rows older than the cutoff are in the IDB as int-partitions, the newest five event-minutes, plus whatever arrived since the last flush, are in the RDB, and previous days are in the HDB.">
   <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
     <rect x="0" y="20" width="150" height="34" fill="var(--code-bg)" stroke="var(--sh)"/>
     <text x="75" y="42" fill="currentColor">HDB · prior dates</text>
@@ -1138,7 +1141,7 @@ du -sh data/segment{0,1}/sym/today            # disk used today, per shard</pre>
     <g stroke="var(--s1)" stroke-opacity=".5"><line x1="220" y1="20" x2="220" y2="54"/><line x1="280" y1="20" x2="280" y2="54"/><line x1="340" y1="20" x2="340" y2="54"/><line x1="400" y1="20" x2="400" y2="54"/><line x1="460" y1="20" x2="460" y2="54"/><line x1="520" y1="20" x2="520" y2="54"/></g>
     <text x="360" y="42" fill="currentColor">IDB · today/0 … today/n</text>
     <rect x="560" y="20" width="160" height="34" fill="var(--s0-bg)" stroke="var(--s0)"/>
-    <text x="640" y="42" fill="currentColor">RDB · last 5 min</text>
+    <text x="640" y="42" fill="currentColor">RDB · newest 5+ min</text>
     <line x1="560" y1="10" x2="560" y2="66" stroke="var(--sig)" stroke-width="2"/>
     <text x="560" y="82" font-family="JetBrains Mono,monospace" font-size="11" fill="var(--sig)">cutoff = max time − 5m</text>
     <text x="150" y="82" font-size="11" fill="var(--muted)">09:30</text>
@@ -1994,7 +1997,7 @@ q).u.upd:.u.upd0; .u.endofday:.u.eod0</pre></div>
     <text x="20" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">One Shard&#x27;s Trades, by tradeId</text>
     <rect x="40" y="70" width="332" height="46" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="206" y="90" font-weight="600" fill="currentColor">IDB0</text><text x="206" y="107" font-size="11" fill="var(--muted)">flushed rows</text>
     <rect x="372" y="70" width="16" height="46" fill="var(--bad-bg)" stroke="var(--bad)" stroke-dasharray="3 2"/>
-    <rect x="388" y="70" width="172" height="46" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="474" y="90" font-weight="600" fill="currentColor">RDB0</text><text x="474" y="107" font-size="11" fill="var(--muted)">last 5 event-min</text>
+    <rect x="388" y="70" width="172" height="46" rx="3" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="474" y="90" font-weight="600" fill="currentColor">RDB0</text><text x="474" y="107" font-size="11" fill="var(--muted)">newest 5+ event-min</text>
     <rect x="560" y="70" width="360" height="46" rx="3" fill="var(--sage-t)" stroke="var(--sage)"/><text x="740" y="90" font-weight="600" fill="currentColor">live, from TP0</text><text x="740" y="107" font-size="11" fill="var(--muted)">queued while the snapshot runs</text>
     <path d="M560 54V132" stroke="currentColor" stroke-width="1.6"/>
     <text x="560" y="48" font-family="JetBrains Mono,monospace" font-size="11.5" fill="currentColor">M = .u.maxId at subscribe</text>
@@ -3278,7 +3281,7 @@ q)select from trade where int=sym?`AAPL
       <tbody>
         <tr><td>Trigger</td><td>Table passes <code>MAXROWS</code>. McCarthy also suggests a 5-minute timer that writes rows older than 5 minutes, which is close to what the blueprint does</td><td>Per-table and per-sym <code>MAXROWS</code>/<code>MINROWS</code></td><td>Timer every 10 s; writes rows older than max time − 5 event-min</td></tr>
         <tr><td>On disk</td><td>One unsorted splay per table in <code>TMPSAVE</code></td><td><code>TMPSAVE/&lt;sym index&gt;/t</code> with <code>s#time</code></td><td><code>today/&lt;i&gt;/t</code> with <code>g#sym</code></td></tr>
-        <tr><td>In memory</td><td>0 to MAXROWS rows; don't query it</td><td><code>.mem[t;s]</code>, one small table per sym</td><td>The RDB holds the last 5 min; the IDB loads every int-partition</td></tr>
+        <tr><td>In memory</td><td>0 to MAXROWS rows; don't query it</td><td><code>.mem[t;s]</code>, one small table per sym</td><td>The RDB holds the newest 5 event-min plus what arrived since the last flush; the IDB loads every int-partition</td></tr>
         <tr><td>Intraday queries</td><td>Slow: an unattributed splay, about 2.5 s for one sym over 100M rows</td><td>About 0.3 s for a select on the int partitions (<code>where int=sym?`eurusd</code>). McCarthy&#x27;s <code>genQuery</code> then joins that with memory, which he didn&#x27;t time</td><td>Gateway <code>raze</code> of RDB and IDB, both in memory</td></tr>
         <tr><td>End of day</td><td><code>disksort</code> or <code>xasc</code>, move, <code>\l .</code></td><td>Append each sym's partition in order, then <code>p#</code>, with no sort</td><td><code>raze today/*</code>, <code>`sym xasc</code>, <code>p#</code>, <code>set</code>, then wait for both shards</td></tr>
         <tr><td>EOD cost, 100M rows</td><td>13–20 s</td><td>about 9 s, 40–60% faster</td><td>A sort like <code>xasc</code> (about 13 s). Each WDB reads its whole shard-day back into memory to do it</td></tr>

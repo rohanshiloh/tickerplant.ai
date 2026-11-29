@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # clean.sh: Run It step 03 in one go. Stops any old stack and clears what a fresh launch needs cleared.
 # Usage: ~/Code/tickerplant.ai/clean.sh [--full]
-#   --full  also delete every past date and the sym file, so the HDB starts with no history
+#   --full  also delete every past date and the sym file, so the HDB starts with no history.
+#           Without it, past dates stay, and each run's TP starts at today's calendar date, so a new run writes
+#           its days over any past days with the same dates.
 # Works on $BP if set, else ~/Code/blueprints-scalable-ingestion. Run it before every launch, never from inside Warp's config.
 set -u
 BP="${BP:-$HOME/Code/blueprints-scalable-ingestion}"
@@ -9,7 +11,7 @@ FULL=0
 for a in "$@"; do
   case "$a" in
     --full|-full) FULL=1 ;;
-    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "clean.sh: unknown option $a (use --full)"; exit 2 ;;
   esac
 done

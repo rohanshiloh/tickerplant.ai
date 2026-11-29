@@ -86,15 +86,17 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
     rows:g[{[d] dt:.beat.dataT[]; .beat.kv dt!{[d;t] @[{count get x};` sv (hsym`$"./",string d),t,`sym;0N]}[d] each dt};d];
     .beat.say "TP",.beat.sh," sent end of day ",g[string;d],": I merged ",parts," int-partitions and the ",mem,
       " rows still in memory into ",loc,"/",g[string;d],"/ (",rows," rows), deleted today/, then told the HDB to reload and IDB",
-      .beat.sh," to empty. Took ",took,"."};f;x]};
+      .beat.sh," to empty. Took ",took,"."; .beat.parts:`long$()};f;x]};          / the new day numbers today/ from 0 again
 .beat.eodHDB:{[f;x] .beat.around[{(.hdb.eodCount;.z.p)};
   {[b;x] if[.hdb.eodCount>b 0;
       :.beat.say "a WDB says its day is written (",string[.hdb.eodCount]," of ",string[.hdb.shards],
         " shards). I wait for the rest before I reload."];
-    pv:.Q.pv; d:last pv; t:t where {`date in cols x} each t:tables`.;
-    .beat.say "all ",string[.hdb.shards]," WDBs have written their day, so I reloaded. I now serve ",string[count pv],
-      " past days; the newest, ",string[d],", has ",.beat.kv[t!{[d;t] exec count i from t where date=d}[d] each t],
-      " rows. Took ",.beat.ms[b 1],"."};f;x]};
+    g:.beat.g; d:@[{max .Q.pv};::;0Nd];
+    days:g[{string count distinct .Q.pv};::];       / .Q.pv has one entry per date per segment
+    rows:g[{[d] t:t where {`date in cols x} each t:tables`.;
+      .beat.kv t!{[d;t] first (select n:count i from t where date=d)`n}[d] each t};d];   / select: exec count i is nyi on a partitioned table
+    .beat.say "all ",string[.hdb.shards]," WDBs have written their day, so I reloaded. I now serve ",days,
+      " past days; the newest, ",g[string;d],", has ",rows," rows. Took ",g[.beat.ms;b 1],"."};f;x]};
 
 / ── the periodic lines ────────────────────────────────────────────────────────────────────
 .beat.lineTP:{[s] sub:count each .u.w; v:"j"$sum each value .z.W;
@@ -128,10 +130,10 @@ if[not `cut in key `.beat; .beat.cut:0Nn];
   string[count .idb.loaded]," int-partitions: ",.beat.kv[.beat.dheld[]]," (",.beat.win[],"), ",.beat.mb[],
   ". Queries from the gateway or a console: ",string[.beat.n`q],"."};
 
-.beat.lineHDB:{[s] pv:@[get;`.Q.pv;()];
+.beat.lineHDB:{[s] pv:asc distinct @[get;`.Q.pv;()];    / one entry per date per segment, so distinct
   $[count pv;
     "I serve ",string[count pv]," past days (",string[first pv],$[1<count pv;" to ",string last pv;""],") from the ",
-      string[count @[get;`.Q.pd;()]]," segments in par.txt. ";
+      string[count distinct @[get;`.Q.pd;()]]," segments in par.txt. ";
     "No past days yet: the first end of day will write one. "],
   "Last ",.beat.secs[s],": ",string[.beat.n`q]," queries from the gateway or a console. Next reload when both WDBs have written their day."};
 
