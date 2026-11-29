@@ -37,7 +37,8 @@ if[`push in key .Q.opt .z.x;
 .beat.secs:{string[`long$x]," s"};
 .beat.ms:{string[`long$1e-6*"j"$.z.p-x]," ms"};
 .beat.mb:{.beat.f[`long$1e-6*.Q.w[]`used]," MB in use"};
-.beat.say:{m:string[.beat.me],": ",x; $[`log in key `.; .log.info m; -1 string[.z.p]," ",m];};
+/ through the process's own logger (kx.log, as every blueprint process loads it), else a plain timestamped line
+.beat.say:{m:string[.beat.me],": ",x; @[.log.info;m;{[m;e] -1 string[.z.p]," ",m;}[m]];};
 .beat.rc:{$[98=type x; count x; 0>type first x; 1; count first x]};       / rows in one update
 .beat.dataT:{t where {`time in cols x} each t:(tables`.) except `metrics};  / trade, bbo
 .beat.dheld:{t!{count get x} each t:.beat.dataT[]};

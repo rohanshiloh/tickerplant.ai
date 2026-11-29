@@ -655,19 +655,21 @@ mkdir -p ~/.kx/mod/kx &amp;&amp; cp ~/Code/logging/log.q ~/Code/printf/printf.q 
     </div>
     <div class="step" id="step-02"><h3><span class="n">02</span>Clone</h3>
       <div class="code"><pre>cd ~/Code &amp;&amp; git clone https://github.com/KxSystems/blueprints-scalable-ingestion.git
-cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git   <span class="c"># this runbook's repo: the Warp yaml, beat.q, dump.q, perf.q</span></pre></div>
+cd ~/Code &amp;&amp; git clone https://github.com/rohanshiloh/tickerplant.ai.git   <span class="c"># this runbook's repo: clean.sh, the Warp yaml, beat.q, dump.q, perf.q</span></pre></div>
     </div>
     <div class="step" id="step-03"><h3><span class="n">03</span>Clean Up Before Every Launch</h3>
-      <p>Run this from a normal terminal. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>.</p>
+      <p>Run this from a normal terminal, before every launch. It stops any old stack, removes stale TP logs and staging, and writes <code>par.txt</code>. Skipping it leaves the last run&#x27;s <code>today/</code> behind: the WDB then writes over those int-partitions under the same numbers, and the IDB, which only loads numbers it hasn&#x27;t seen, never sees the new rows.</p>
+      <p>Run <code>clean.sh</code> from this runbook&#x27;s repo, or the lines below one by one. <code>--full</code> also deletes every past date and the sym file, which is the commented-out line.</p>
+      <div class="code"><pre>~/Code/tickerplant.ai/clean.sh          <span class="c"># or: clean.sh --full, to start from no history at all</span></pre></div>
       <div class="code"><pre>cd ~/Code/blueprints-scalable-ingestion &amp;&amp; ./down.sh --clean-tp-logs
 for p in $(pgrep -f datagen_feed.q); do [ "$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')" = "$PWD" ] &amp;&amp; kill $p; done   <span class="c"># only feeds started from this folder</span>
 mkdir -p logs data/hdb data/segment0/sym data/segment1/sym
 [ -f data/hdb/par.txt ] || printf '../segment0/sym\n../segment1/sym\n' &gt; data/hdb/par.txt
 rm -rf data/segment{0,1}/sym/today
 find data/segment0 data/segment1 -maxdepth 1 -name 'sym20*' -delete   <span class="c"># old TP logs; find, because zsh stops on a pattern that matches nothing</span>
-<span class="c"># to start from no history at all, also delete every past date and the sym file:</span>
+<span class="c"># to start from no history at all (clean.sh --full), also delete every past date and the sym file:</span>
 <span class="c"># find data/segment0/sym data/segment1/sym -maxdepth 1 -name '20*' -exec rm -rf {} +; rm -f data/hdb/sym</span>
-du -sh data data/segment0/* data/segment1/* data/hdb 2&gt;/dev/null; df -h .   <span class="c"># what's left on disk, and how much room the run has</span></pre></div>
+du -sh data; du -sh data/segment0/* data/segment1/* data/hdb 2&gt;/dev/null; df -h .   <span class="c"># what's left on disk, and how much room the run has</span></pre></div>
     </div>
     <div class="step" id="step-04"><h3><span class="n">04</span>Start, One Process per Tab</h3>
       <p>Install the launch configuration once, then open <b>Launch Configuration → Sharded TP</b> from Warp's Command Palette. You get 12 tabs: <code>CTRL</code>, then <code>TP0</code> <code>IDB0</code> <code>RDB0</code> <code>WDB0</code>, <code>TP1</code> <code>IDB1</code> <code>RDB1</code> <code>WDB1</code>, <code>HDB</code>, <code>GW</code> and <code>FEED</code>.</p>
@@ -848,7 +850,8 @@ if[`push in key .Q.opt .z.x;
 .beat.secs:{string[`long$x],&quot; s&quot;};
 .beat.ms:{string[`long$1e-6*&quot;j&quot;$.z.p-x],&quot; ms&quot;};
 .beat.mb:{.beat.f[`long$1e-6*.Q.w[]`used],&quot; MB in use&quot;};
-.beat.say:{m:string[.beat.me],&quot;: &quot;,x; $[`log in key `.; .log.info m; -1 string[.z.p],&quot; &quot;,m];};
+/ through the process&#x27;s own logger (kx.log, as every blueprint process loads it), else a plain timestamped line
+.beat.say:{m:string[.beat.me],&quot;: &quot;,x; @[.log.info;m;{[m;e] -1 string[.z.p],&quot; &quot;,m;}[m]];};
 .beat.rc:{$[98=type x; count x; 0&gt;type first x; 1; count first x]};       / rows in one update
 .beat.dataT:{t where {`time in cols x} each t:(tables`.) except `metrics};  / trade, bbo
 .beat.dheld:{t!{count get x} each t:.beat.dataT[]};
