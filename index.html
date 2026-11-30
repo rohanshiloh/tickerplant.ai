@@ -211,6 +211,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
 .bcharts{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 24px}.bchart{width:100%;height:auto}
 .bchart .bm:hover path:first-of-type{opacity:.8}.bnote{color:var(--muted);font-size:12px}
 @media (max-width:1100px){.bcharts{grid-template-columns:1fr 1fr}}@media (max-width:560px){.bcharts{grid-template-columns:1fr}}
+#comments a{color:var(--accent)} #comments .giscus{margin-top:8px}
 </style>
 
 <div class="sheet">
@@ -233,6 +234,7 @@ pre .hs{color:var(--hs)}pre .hn{color:var(--hn)}pre .hx{color:var(--hx);font-wei
   <div><h4><a href="#perf">Throughput</a></h4><ol><li><a href="#perf-path"><span class="tn">P·</span>Where a Message Spends Its Time</a></li><li><a href="#perf-collector"><span class="tn">P1</span>A 30-Second Stats Collector</a></li><li><a href="#perf-setup"><span class="tn">P2</span>A Scratch Stack for Experiments</a></li><li><a href="#perf-batch"><span class="tn">P3</span>Rows per Message</a></li><li><a href="#perf-logging"><span class="tn">P4</span>The Cost of Logging, and a Decoupled Logger</a></li><li><a href="#perf-subs"><span class="tn">P5</span>Subscribers and Broadcast</a></li><li><a href="#perf-timer"><span class="tn">P6</span>Publish on a Timer</a></li><li><a href="#perf-slowsubs"><span class="tn">P·</span>Slow Subscribers: Causes and Fixes</a></li><li><a href="#perf-slow"><span class="tn">P7</span>Pausing and Resuming a Slow Consumer</a></li><li><a href="#perf-mmap"><span class="tn">P8</span>Log Format: Appended vs Memory-Mappable</a></li><li><a href="#perf-debate"><span class="tn">P·</span>The Debate: Is Logging the TP's Job?</a></li><li><a href="#perf-handshake"><span class="tn">P9</span>Replacing the Sleep with a Deferred-Sync Handshake</a></li><li><a href="#perf-bench"><span class="tn">P10</span>Timing Publish Modes Yourself</a></li><li><a href="#perf-results"><span class="tn">P·</span>Published Results to Compare Against</a></li><li><a href="#perf-apply"><span class="tn">P·</span>Applying It to the Blueprint</a></li></ol></div>
   <div><h4><a href="#reference">Context, Comparisons &amp; Practicalities</a></h4><ol><li><a href="#ref-by-source">Sharding by Data Source Instead of Symbol</a></li><li><a href="#ref-beyond-the-blueprint-a-fuller-tick-stack">Beyond the Blueprint: A Fuller Tick Stack</a></li><li><a href="#ref-torq-s-segmented-tickerplant-a-different">TorQ&#x27;s Segmented Tickerplant: A Different &quot;Segmented&quot;</a></li><li><a href="#ref-stp-ideas">Ideas from Segmented Tickerplants</a></li><li><a href="#ref-where-the-blueprint-comes-from">Where the Blueprint Comes From</a></li><li><a href="#ref-three-ways-to-write-down-intraday">Three Ways to Write Down Intraday</a></li><li><a href="#ref-tuning-the-load">Tuning the Load</a></li><li><a href="#ref-community-edition-limits">Community Edition Limits</a></li><li><a href="#ref-disk-usage">Disk Usage</a></li><li><a href="#ref-how-lag-and-throughput-are-measured">How Lag and Throughput Are Measured</a></li><li><a href="#ref-running-on-kdb-4-1">Running on kdb+ 4.1</a></li></ol></div>
   <div><h4><a href="#references">References</a></h4><ol><li><a href="#refs-blueprint">The Blueprint and KX</a></li><li><a href="#refs-papers">Whitepapers and Workshops</a></li><li><a href="#refs-practice">Practitioners</a></li><li><a href="#refs-tools">Tools</a></li></ol></div>
+  <div><h4><a href="#comments">Comments</a></h4><ol><li><a href="#comments">Questions and corrections</a></li></ol></div>
 </nav>
 
 <!-- ───────────── OVERVIEW ───────────── -->
@@ -3439,6 +3441,14 @@ cp log.q.kdbx log.q                                  # restore for KDB-X</pre></
   </ol>
 </section>
 
+<section class="part" id="comments">
+  <h2>Comments</h2>
+  <p class="lead">Questions and corrections welcome. Comments live in this repo&#x27;s GitHub Discussions; sign in with GitHub to post.</p>
+  <div class="giscus"></div>
+  <p id="giscus-elsewhere" class="notice">Comments load on the published copy of this page, at
+    <a href="https://rohanshiloh.github.io/tickerplant.ai/#comments">rohanshiloh.github.io/tickerplant.ai</a>.</p>
+</section>
+
 </div>
 
 <script>
@@ -3454,6 +3464,28 @@ document.querySelectorAll('.code').forEach(function(box){
 });
 </script>
 <script>(function(){var r=document.documentElement,bs=document.querySelectorAll('.themebar button');function set(v,save){if(v==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',v);bs.forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-t')===v))});if(save){try{localStorage.setItem('theme',v)}catch(e){}}}var cur='auto';try{cur=localStorage.getItem('theme')||'auto'}catch(e){}set(cur,false);bs.forEach(function(b){b.addEventListener('click',function(){set(b.getAttribute('data-t'),true)})})})();</script>
+<script>
+/* giscus comments: only on GitHub Pages, so a copy hosted elsewhere shows the note instead of a broken frame */
+(function(){
+  if(!/\.github\.io$/.test(location.hostname)) return;
+  var a={'repo':'rohanshiloh/tickerplant.ai','repo-id':'MDEwOlJlcG9zaXRvcnkxMzI2NzUyMzQ=','category':'Comments','category-id':'DIC_kwDOB-h2os4DMRpm',
+    'mapping':'pathname','strict':'0','reactions-enabled':'1','emit-metadata':'0',
+    'input-position':'bottom','lang':'en','loading':'lazy'};
+  if(/_ID$/.test(a['repo-id'])||/_ID$/.test(a['category-id'])) return;   // IDs not filled in yet
+  function theme(){var t=document.documentElement.getAttribute('data-theme'); return t==='light'||t==='dark'?t:'preferred_color_scheme';}
+  var note=document.getElementById('giscus-elsewhere'); if(note) note.hidden=true;
+  var g=document.createElement('script');
+  g.src='https://giscus.app/client.js'; g.async=true; g.crossOrigin='anonymous';
+  a.theme=theme();
+  for(var k in a) g.setAttribute('data-'+k,a[k]);
+  document.querySelector('.giscus').appendChild(g);
+  /* follow the page's Light / Dark / Auto switch */
+  document.querySelectorAll('.themebar button').forEach(function(b){b.addEventListener('click',function(){
+    var f=document.querySelector('iframe.giscus-frame');
+    if(f) f.contentWindow.postMessage({giscus:{setConfig:{theme:theme()}}},'https://giscus.app');
+  })});
+})();
+</script>
 <script>/* q/kdb+ syntax highlighting: keyword lists from the qcode IntelliJ and Notepad++ q definitions */
 (function(){
 var KW=new Set("abs acos aj aj0 all and any asc asin asof atan attr avg avgs bin ceiling cols cor cos count cov cross csv cut delete deltas depth desc dev differ distinct div do each enlist eval except exec exit exp fby fills first fkeys flip floor from get getenv group gtime hclose hcount hdel hopen hsym http iasc idesc if ij in insert inter inv key keys last like lj load log lower lsq ltime ltrim mavg max maxs mcount md5 mdev med meta min mins mmax mmin mmu mod msum neg next not null or over parse peach pj plist prd prds prev rand rank ratios raze read0 read1 reciprocal reverse rload rotate rsave rtrim save scan select set setenv show signum sin sqrt ss ssr string sublist sum sums sv system tables tan til trim txf type uj ungroup union update upper upsert value var view views vs wavg where while within wj wsum xasc xbar xcol xcols xdesc xexp xgroup xkey xlog xprev xrank".split(" "));
