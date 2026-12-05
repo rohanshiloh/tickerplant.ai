@@ -23,7 +23,7 @@ for p in $(pgrep -f datagen_feed.q); do                        # only feeds star
 done
 mkdir -p logs data/hdb data/segment0/sym data/segment1/sym
 [ -f data/hdb/par.txt ] || printf '../segment0/sym\n../segment1/sym\n' > data/hdb/par.txt
-rm -rf data/segment{0,1}/sym/today
+rm -rf data/segment{0,1}/sym/today data/mux        # data/mux: the J++ mux log, if you ran it
 find data/segment0 data/segment1 -maxdepth 1 -name 'sym20*' -delete     # old TP logs
 if [ "$FULL" = 1 ]; then
   find data/segment0/sym data/segment1/sym -maxdepth 1 -name '20*' -exec rm -rf {} +
