@@ -1315,6 +1315,43 @@ q sharded/rdb.q localhost:5010 localhost:5012 -p 5011 -name rdb0 -maxmb 3000</pr
 q)count trade              <span class="c">/ large: the whole day replayed</span>
 q)count trade              <span class="c">/ about 10 s later: back down after the next WDB flush purges</span></pre></div>
     </div>
+    <figure class="span" id="lab-f-fig">
+      <div class="fig">
+<svg viewBox="0 0 960 270" role="img" aria-label="Left: a sequence diagram of restarting RDB0. RDB0 makes one sync call to TP0, subscribing and asking for .u.i and .u.L. TP0 replies with empty schemas and the count and log file. RDB0 replays that many messages from the log with -11!, then the queued live updates follow with no gap. Right: a schematic of RDB0's row count. It is a small sawtooth while each WDB flush purges; when RDB0 is killed it drops to zero, on restart it jumps to the whole day replayed, and the next flush brings it back down.">
+  <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
+    <rect x="1" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="19" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Restarting RDB0</text>
+    <rect x="25" y="44" width="110" height="26" rx="4" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="80" y="61" font-weight="600" fill="currentColor">TP0</text>
+    <line x1="80" y1="70" x2="80" y2="250" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 4"/>
+    <rect x="175" y="44" width="110" height="26" rx="4" fill="var(--sage-t)" stroke="var(--sage)"/><text x="230" y="61" font-weight="600" fill="currentColor">TP0 log file</text>
+    <line x1="230" y1="70" x2="230" y2="250" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 4"/>
+    <rect x="335" y="44" width="110" height="26" rx="4" fill="var(--code-bg)" stroke="currentColor"/><text x="390" y="61" font-weight="600" fill="currentColor">RDB0</text>
+    <line x1="390" y1="70" x2="390" y2="250" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 4"/>
+    <path d="M390 100H88" stroke="currentColor" stroke-width="1.3" marker-end="url(#fa)"/><text x="235.0" y="94" font-size="10.5" font-family="JetBrains Mono,monospace" fill="currentColor">(.u.sub[`;`];`.u `i`L)</text>
+    <text x="235" y="116" font-size="10" fill="var(--muted)">1. subscribe and ask where the log is, in one call</text>
+    <path d="M80 144H382" stroke="currentColor" stroke-width="1.3" marker-end="url(#fa)"/><text x="235.0" y="138" font-size="10.5" font-family="JetBrains Mono,monospace" fill="currentColor">schemas; (i; L)</text>
+    <text x="235" y="160" font-size="10" fill="var(--muted)">2. empty tables, plus the count and file</text>
+    <path d="M230 192H382" stroke="var(--sage)" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#fa)"/><text x="310.0" y="186" font-size="10.5" font-family="JetBrains Mono,monospace" fill="var(--sage)">-11!(i;L)</text>
+    <text x="310" y="208" font-size="10" fill="var(--muted)">3. replay the day so far</text>
+    <path d="M80 236H382" stroke="currentColor" stroke-width="1.3" marker-end="url(#fa)"/><text x="235.0" y="230" font-size="10.5" font-family="JetBrains Mono,monospace" fill="currentColor">upd, live</text>
+    <text x="235" y="256" font-size="10" fill="var(--muted)">4. queued live messages follow, no gap</text>
+    <rect x="491" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="509" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">RDB0&#x27;s Row Count</text>
+    <path d="M520 52V220H935" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+    <text x="935" y="236" text-anchor="end" font-size="10.5" fill="var(--muted)">time →</text>
+    <text x="526" y="56" text-anchor="start" font-size="10.5" fill="var(--muted)">rows in RDB0</text>
+    <path d="M524 205 L554 186 L554 205 L584 186 L584 205 L614 186 L614 205 L644 186 L640 186 L640 220 L660 220 L660 72 L700 64 L700 205 L700 205 L730 186 L730 205 L760 186 L760 205 L790 186 L790 205 L820 186 L820 205 L850 186 L850 205 L880 186 L880 205 L910 186 L910 205 L940 186 L930 205" fill="none" stroke="var(--s0)" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="650" y="236" font-size="10.5" fill="var(--bad)">killed</text>
+    <text x="652" y="96" text-anchor="end" font-size="10.5" fill="currentColor">replayed: the whole day</text>
+    <path d="M700 60V226" stroke="var(--sage)" stroke-dasharray="3 3"/><text x="706" y="104" text-anchor="start" font-size="10.5" fill="var(--sage)">next WDB flush purges</text>
+    <text x="580" y="176" font-size="10" fill="var(--muted)">each flush purges</text>
+    <text x="925" y="264" text-anchor="end" font-size="10" fill="var(--muted)">schematic, not to scale</text>
+  </g>
+</svg>
+      </div>
+      <figcaption>Left: <code>.u.rep</code> on restart. The subscribe and the log position come back in one call, so the replay ends exactly where live data starts. Right: why RDB0&#x27;s memory jumps and then falls again.</figcaption>
+    </figure>
   </div>
 
   <!-- G -->
@@ -1359,6 +1396,54 @@ q).wdb.sigRDB:.wdb.sigRDB0</pre></div>
       <p class="warn">Ignore rows logged around an end of day, when one tier is empty and the subtraction is meaningless.</p>
       <p class="notice">There's no hot standby in either design. Recovering from a crashed process means restarting it and replaying the TP log, as in Lab F.</p>
     </div>
+    <figure class="span" id="lab-g-fig">
+      <div class="fig">
+<svg viewBox="0 0 960 270" role="img" aria-label="Two panels, each showing the IDB and RDB coverage of shard 0 over event time in three steps of one flush. Async, the blueprint: the WDB writes the slice below cutoff; the purge reaches the RDB first, so that slice is in neither tier; then the IDB reloads and the gap closes. Confirmed, the patch: the WDB first makes a sync IDB reload, so the slice is in both tiers; only then does the purge drop it from the RDB.">
+  <defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
+    <rect x="1" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="19" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Async: the Blueprint</text>
+    <text x="19" y="54" text-anchor="start" font-size="10.5" fill="currentColor">1. WDB writes the slice below cutoff to disk</text>
+    <rect x="30" y="62" width="160" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="190" y="79" width="250" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <text x="19" y="114" text-anchor="start" font-size="10.5" fill="currentColor">2. the purge lands first: RDB drops it</text>
+    <rect x="190" y="118" width="110" height="38" fill="var(--bad-bg)" stroke="var(--bad)" stroke-dasharray="4 3"/>
+    <text x="245.0" y="170" font-size="10" fill="var(--bad)">in neither tier</text>
+    <rect x="30" y="122" width="160" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="300" y="139" width="140" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <text x="19" y="174" text-anchor="start" font-size="10.5" fill="currentColor">3. the IDB reloads and picks it up</text>
+    <rect x="30" y="182" width="270" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="300" y="199" width="140" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <path d="M300 54V222" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="2 3"/>
+    <text x="300" y="236" font-size="10" font-family="JetBrains Mono,monospace" fill="currentColor">cutoff</text>
+    <path d="M30 226H440" stroke="currentColor" stroke-opacity=".5" marker-end="url(#ga)"/>
+    <text x="440" y="252" text-anchor="end" font-size="10" fill="var(--muted)">event time</text>
+    <text x="30" y="252" text-anchor="start" font-size="10" fill="var(--muted)">a short gap</text>
+    <rect x="491" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="509" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Confirmed: the Patch</text>
+    <text x="509" y="54" text-anchor="start" font-size="10.5" fill="currentColor">1. WDB writes the slice below cutoff to disk</text>
+    <rect x="520" y="62" width="160" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="680" y="79" width="250" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <text x="509" y="114" text-anchor="start" font-size="10.5" fill="currentColor">2. sync .idb.reload[] first: IDB has it</text>
+    <rect x="680" y="118" width="110" height="38" fill="var(--apricot-t)" stroke="var(--apricot)" stroke-dasharray="4 3"/>
+    <text x="735.0" y="170" font-size="10" fill="var(--apricot)">in both tiers</text>
+    <rect x="520" y="122" width="270" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="680" y="139" width="250" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <text x="509" y="174" text-anchor="start" font-size="10.5" fill="currentColor">3. only then the purge: RDB drops it</text>
+    <rect x="520" y="182" width="270" height="13" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <rect x="790" y="199" width="140" height="13" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/>
+    <path d="M790 54V222" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="2 3"/>
+    <text x="790" y="236" font-size="10" font-family="JetBrains Mono,monospace" fill="currentColor">cutoff</text>
+    <path d="M520 226H930" stroke="currentColor" stroke-opacity=".5" marker-end="url(#ga)"/>
+    <text x="930" y="252" text-anchor="end" font-size="10" fill="var(--muted)">event time</text>
+    <text x="520" y="252" text-anchor="start" font-size="10" fill="var(--muted)">a short overlap</text>
+    <rect x="300" y="256" width="12" height="9" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/><text x="316" y="264" text-anchor="start" font-size="10" fill="var(--muted)">IDB</text>
+    <rect x="346" y="256" width="12" height="9" rx="2" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="362" y="264" text-anchor="start" font-size="10" fill="var(--muted)">RDB</text>
+  </g>
+</svg>
+      </div>
+      <figcaption>One flush, step by step. The async order can leave a slice of rows in neither tier until the IDB reloads. The confirmed order leaves it in both until the purge lands, and a gateway that stitches IDB and RDB together must then drop the overlap.</figcaption>
+    </figure>
   </div>
 
   <!-- H -->
@@ -1396,6 +1481,42 @@ q)gw(`.gw.throughput;0D00:00:15)       <span class="c">/ rows_per_sec stays up, 
       <div class="code"><pre><span class="c"># stop basic mode; run step 03's cleanup before relaunching the sharded stack</span>
 ./down.sh --clean-tp-logs</pre></div>
     </div>
+    <figure class="span" id="lab-h-fig">
+      <div class="fig">
+<svg viewBox="0 0 960 270" role="img" aria-label="Left: TP0 sends every batch to RDB0 and WDB0. In RDB0's upd, met.q compares used heap with .met.maxBytes: below the cap the batch is inserted, at the cap it is dropped. WDB0 has no cap, so the rows still reach disk, the IDB and the HDB, and the TP log keeps them. Right: a schematic of RDB0's heap. It rises and falls with each purge under the normal cap; when the cap is lowered to half the heap, the heap goes flat while batches are dropped, falls when a purge frees memory, rises again and flattens at the cap: a sawtooth.">
+  <defs><marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
+    <rect x="1" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="19" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">Where the Cap Sits</text>
+    <rect x="24" y="110" width="90" height="46" rx="4" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="69" y="137" font-weight="600" fill="currentColor">TP0</text>
+    <path d="M114 122L186 84" stroke="currentColor" stroke-width="1.3" marker-end="url(#ha)"/><path d="M114 144L186 186" stroke="currentColor" stroke-width="1.3" marker-end="url(#ha)"/>
+    <rect x="190" y="54" width="164" height="50" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="272" y="74" font-weight="600" fill="currentColor">RDB0 upd</text><text x="272" y="92" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">heap &lt; .met.maxBytes?</text>
+    <path d="M354 70H392" stroke="var(--sage)" stroke-width="1.3" marker-end="url(#ha)"/><text x="418" y="74" font-size="10.5" fill="var(--sage)">insert</text>
+    <path d="M354 92H392" stroke="var(--bad)" stroke-width="1.3" marker-end="url(#ha)"/><text x="430" y="96" font-size="10.5" fill="var(--bad)">drop the batch</text>
+    <rect x="190" y="166" width="164" height="46" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="272" y="186" font-weight="600" fill="currentColor">WDB0</text><text x="272" y="203" font-size="10" fill="var(--muted)">no cap</text>
+    <path d="M354 189H392" stroke="currentColor" stroke-width="1.3" marker-end="url(#ha)"/><text x="425" y="186" font-size="10.5" fill="currentColor">disk, IDB,</text><text x="425" y="200" font-size="10.5" fill="currentColor">then HDB</text>
+    <text x="235" y="248" font-size="10.5" fill="var(--muted)">rows the RDB drops still reach disk, and stay in the TP log</text>
+    <rect x="491" y="1" width="468" height="268" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="509" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">RDB0&#x27;s Heap, Cap Lowered</text>
+    <path d="M520 52V220H935" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+    <text x="935" y="236" text-anchor="end" font-size="10.5" fill="var(--muted)">time →</text>
+    <text x="526" y="56" text-anchor="start" font-size="10.5" fill="var(--muted)">heap</text>
+    <path d="M520 70H640V150H935" fill="none" stroke="var(--bad)" stroke-width="1.4" stroke-dasharray="6 4"/>
+    <text x="600" y="64" text-anchor="start" font-size="10" fill="var(--bad)">cap: -maxmb</text>
+    <text x="646" y="100" text-anchor="start" font-size="10" fill="var(--bad)">cap lowered to half the heap</text>
+    <path d="M524 140 L552 118 L552 140 L580 118 L580 140 L608 118 L608 140 L636 118 L636 140 L664 118 L640 118 L700 118 L700 190 L730 150 L790 150 L790 190 L820 150 L880 150 L880 190 L910 150 L930 150" fill="none" stroke="var(--s0)" stroke-width="1.8" stroke-linejoin="round"/>
+    <rect x="640" y="116" width="60" height="8" fill="var(--bad)" fill-opacity=".25"/>
+    <rect x="730" y="146" width="60" height="8" fill="var(--bad)" fill-opacity=".25"/>
+    <rect x="820" y="146" width="60" height="8" fill="var(--bad)" fill-opacity=".25"/>
+    <rect x="910" y="146" width="20" height="8" fill="var(--bad)" fill-opacity=".25"/>
+    <text x="850" y="138" font-size="10" fill="var(--bad)">flat: batches dropped</text>
+    <text x="700" y="206" font-size="10" fill="var(--sage)">purge frees memory</text>
+    <text x="925" y="264" text-anchor="end" font-size="10" fill="var(--muted)">schematic, not to scale</text>
+  </g>
+</svg>
+      </div>
+      <figcaption>Left: the cap is a check inside the RDB&#x27;s <code>upd</code>, so only the RDB loses rows. Right: the sawtooth from step 1. Each WDB purge lets the RDB ingest again until it reaches the cap.</figcaption>
+    </figure>
   </div>
 
   <!-- I -->
@@ -1427,6 +1548,49 @@ q)-11!(-2;L)             <span class="c">/ 3 messages: header + 2 upd</span>
 q)-11!L                  <span class="c">/ prints the header line, then both upd lines</span>
 q)hclose h; hdel L</pre></div>
     </div>
+    <figure class="span" id="lab-i-fig">
+      <div class="fig">
+<svg viewBox="0 0 960 250" role="img" aria-label="The log file laid out by byte. Message 0 is the header call (`.mg.hdr; o): 8 bytes of log magic, a list-of-2 header, the symbol .mg.hdr, the long type byte f9 at byte 23, and the 8-byte value o at byte 24. Then come two ordinary upd messages and a third still being written. The value at byte 24 points at the start of the newest finished message, so a reader knows it is safe to read up to the end of that message, while the file size may already include the half-written one.">
+  <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sage)"/></marker></defs>
+  <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
+    <rect x="1" y="1" width="958" height="248" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="20" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">The Log File, Byte by Byte</text>
+    <rect x="40" y="78" width="100" height="42" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="90.0" y="96" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">ff01 …</text>
+    <text x="90.0" y="112" font-size="10" fill="var(--muted)">log file magic</text>
+    <rect x="140" y="78" width="80" height="42" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="180.0" y="104" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">list of 2</text>
+    <rect x="220" y="78" width="110" height="42" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="275.0" y="96" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">`.mg.hdr</text>
+    <text x="275.0" y="112" font-size="10" fill="var(--muted)">symbol</text>
+    <rect x="330" y="78" width="30" height="42" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="345.0" y="104" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">f9</text>
+    <rect x="360" y="78" width="120" height="42" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <text x="420.0" y="96" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">o</text>
+    <text x="420.0" y="112" font-size="10" fill="var(--muted)">8-byte long</text>
+    <text x="40" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">0</text>
+    <text x="140" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">8</text>
+    <text x="220" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">14</text>
+    <text x="330" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">23</text>
+    <text x="360" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">24</text>
+    <text x="480" y="136" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">32</text>
+    <text x="404" y="152" text-anchor="end" font-size="10.5" fill="var(--sage)" font-weight="600">byte 24: aligned, first page</text>
+    <rect x="480" y="78" width="160" height="42" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="560" y="96" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">upd trade</text><text x="560" y="112" font-size="10" fill="var(--muted)">2 rows</text>
+    <rect x="640" y="78" width="140" height="42" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="710" y="96" font-size="11.5" font-family="JetBrains Mono,monospace" fill="currentColor">upd trade</text><text x="710" y="112" font-size="10" fill="var(--muted)">1 row</text>
+    <rect x="780" y="78" width="120" height="42" fill="var(--bad-bg)" stroke="var(--bad)" stroke-dasharray="4 3"/><text x="840" y="96" font-size="11" fill="var(--bad)">being written</text><text x="840" y="112" font-size="10" fill="var(--muted)">not finished</text>
+    <path d="M40 66H480" stroke="currentColor" stroke-opacity=".5"/><path d="M40 62V70M480 62V70" stroke="currentColor" stroke-opacity=".5"/>
+    <text x="260" y="58" font-size="11" fill="currentColor">message 0: <tspan font-family="JetBrains Mono,monospace">(`.mg.hdr; o)</tspan></text>
+    <path d="M480 66H900" stroke="currentColor" stroke-opacity=".5"/><path d="M900 62V70" stroke="currentColor" stroke-opacity=".5"/>
+    <text x="690" y="58" font-size="11" fill="currentColor">ordinary messages, appended</text>
+    <path d="M420 122Q420 190 530 190Q640 190 640 126" fill="none" stroke="var(--sage)" stroke-width="1.5" marker-end="url(#ia)"/>
+    <text x="530" y="208" font-size="10.5" fill="var(--sage)">o = offset of the newest finished message, rewritten after each append</text>
+    <path d="M780 128V176" stroke="var(--sage)" stroke-width="1.6"/><text x="776" y="172" text-anchor="end" font-size="10.5" fill="var(--sage)">safe to here</text>
+    <path d="M900 128V236" stroke="var(--bad)" stroke-width="1.6" stroke-dasharray="4 3"/><text x="896" y="232" text-anchor="end" font-size="10.5" fill="var(--bad)">file size: may include a half-written message</text>
+  </g>
+</svg>
+      </div>
+      <figcaption>A reader polls the 8 bytes at 24 and reads only through the message they point at. The file&#x27;s size can already count bytes of a message that isn&#x27;t finished.</figcaption>
+    </figure>
   </div>
 
   <!-- J -->
@@ -1456,6 +1620,48 @@ q)sum each .z.W              <span class="c">/ the CEP's handle climbs, then dra
       <div class="code"><pre><span class="c">/ CEP: unsubscribe</span>
 q)hclose each (h0;h1)</pre></div>
     </div>
+    <figure class="span" id="lab-j-fig">
+      <div class="fig">
+<svg viewBox="0 0 960 260" role="img" aria-label="Left: TP0 (A to M, port 5010) and TP1 (N to Z, port 5020) each send trade to one CEP on 5040, which keeps a VWAP for every symbol A to Z. Right: TP0 has one outgoing queue per subscriber, shown in .z.W. RDB0 and WDB0 read as data arrives, so their queues stay near zero. The CEP stops reading for 20 seconds, so its queue in TP0 grows to about 3.5 MB; one read drains it, and a chained TP would keep that queue off TP0.">
+  <defs><marker id="jb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Schibsted Grotesk,sans-serif" font-size="12" text-anchor="middle">
+    <rect x="1" y="1" width="468" height="258" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="19" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">One CEP, Both Shards</text>
+    <rect x="30" y="60" width="150" height="46" rx="4" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="105" y="80" font-weight="600" fill="currentColor">TP0 · A–M</text><text x="105" y="97" font-size="11" fill="var(--muted)">5010</text>
+    <rect x="30" y="160" width="150" height="46" rx="4" fill="var(--s1-bg)" stroke="var(--s1)"/><text x="105" y="180" font-weight="600" fill="currentColor">TP1 · N–Z</text><text x="105" y="197" font-size="11" fill="var(--muted)">5020</text>
+    <rect x="300" y="106" width="150" height="54" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="375" y="128" font-weight="600" fill="currentColor">CEP · 5040</text><text x="375" y="146" font-size="11" fill="var(--muted)">VWAP for A–Z</text>
+    <path d="M180 83L296 124" stroke="var(--s0)" stroke-width="1.4" marker-end="url(#jb)"/><text x="232" y="92" font-size="11" font-family="JetBrains Mono,monospace" fill="var(--s0)">trade</text>
+    <path d="M180 183L296 142" stroke="var(--s1)" stroke-width="1.4" marker-end="url(#jb)"/><text x="232" y="186" font-size="11" font-family="JetBrains Mono,monospace" fill="var(--s1)">trade</text>
+    <text x="235" y="240" font-size="10.5" fill="var(--muted)">no single TP sees every symbol, so the CEP subscribes to both</text>
+    <rect x="491" y="1" width="468" height="258" rx="8" fill="var(--sheet)" stroke="var(--line)"/>
+    <text x="509" y="28" text-anchor="start" font-family="EB Garamond,Georgia,serif" font-style="italic" font-size="19" fill="currentColor">A Slow Consumer</text>
+    <rect x="510" y="50" width="90" height="190" rx="4" fill="var(--s0-bg)" stroke="var(--s0)"/><text x="555" y="140" font-weight="600" fill="currentColor">TP0</text><text x="555" y="157" font-size="10.5" font-family="JetBrains Mono,monospace" fill="var(--muted)">.z.W</text>
+    <path d="M600 80H812" stroke="currentColor" stroke-opacity=".35"/>
+    <rect x="782" y="71" width="16" height="18" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <text x="700" y="66" font-size="10.5" fill="var(--muted)">queue ≈ 0</text>
+    <rect x="816" y="59" width="124" height="42" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="878" y="77" font-weight="600" fill="currentColor">RDB0</text><text x="878" y="93" font-size="10"  fill="var(--muted)">reads as it arrives</text>
+    <path d="M600 145H812" stroke="currentColor" stroke-opacity=".35"/>
+    <rect x="782" y="136" width="16" height="18" rx="2" fill="var(--sage-t)" stroke="var(--sage)"/>
+    <text x="700" y="131" font-size="10.5" fill="var(--muted)">queue ≈ 0</text>
+    <rect x="816" y="124" width="124" height="42" rx="4" fill="var(--code-bg)" stroke="currentColor" stroke-opacity=".5"/><text x="878" y="142" font-weight="600" fill="currentColor">WDB0</text><text x="878" y="158" font-size="10"  fill="var(--muted)">reads as it arrives</text>
+    <path d="M600 210H812" stroke="currentColor" stroke-opacity=".35"/>
+    <rect x="622" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="642" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="662" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="682" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="702" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="722" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="742" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="762" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <rect x="782" y="201" width="16" height="18" rx="2" fill="var(--bad-bg)" stroke="var(--bad)"/>
+    <text x="711" y="194" font-size="10.5" fill="var(--bad)">queued in TP0: 3.5 MB after 20 s</text>
+    <rect x="816" y="189" width="124" height="42" rx="4" fill="var(--code-bg)" stroke="var(--bad)"/><text x="878" y="207" font-weight="600" fill="currentColor">CEP</text><text x="878" y="223" font-size="10" font-family="JetBrains Mono,monospace" fill="var(--muted)">system"sleep 20"</text>
+    <text x="725" y="252" font-size="10.5" fill="var(--muted)">one read drains it to 0; a chained TP (Lab K) keeps it off TP0</text>
+  </g>
+</svg>
+      </div>
+      <figcaption>Left: the cost of sharding falls on consumers that need every symbol. Right: TP0 holds a separate send queue for each subscriber, and one that stops reading grows in TP0&#x27;s memory.</figcaption>
+    </figure>
   </div>
 
   <!-- K -->
